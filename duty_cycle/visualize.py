@@ -53,7 +53,7 @@ def visualize_duty_cycle(bit_ts, dt, use_tex=True):
     ax.set_yticks([_UP, _DOWN], [r"${\rm UP}$", r"${\rm DOWN}$"])
 
     ax.grid(alpha=0.5)
-    ax.set_xlabel(r"$t$", fontsize=12)
+    ax.set_xlabel(r"$t/T$", fontsize=12)
 
     plt.rcParams = original_rcParams
     return fig
