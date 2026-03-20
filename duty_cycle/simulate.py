@@ -21,7 +21,7 @@ class Simulator:
         random_seed : int or None, optional
             The random seed to use for the simulation. If None, no seed is set.
         truncate_output : bool, optional
-            Whether to truncate the output to the last UP/DOWN state change. By default True.
+            Whether to truncate the output to the last UP/DOWN state change.
         """
         assert type(nmax) is int and nmax > 0, "nmax must be a positive integer"
         self.nmax = nmax
