@@ -47,6 +47,7 @@ def visualize_duty_cycle(bit_ts, dt, use_tex=True):
             0, 1,
             color="tab:red",
             alpha=0.3,
+            hatch="////",
         )
 
     ax.set_ylabel(r"${\rm detector\;state}$", fontsize=12)
