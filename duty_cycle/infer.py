@@ -211,4 +211,27 @@ class SummaryStatisticInference(SimulationBasedInference):
         return posterior_samples, log_probs
 
 class EmbeddingNetworkInference(SimulationBasedInference):
-    pass
+    def __init__(
+            self,
+            simulator,
+            prior,
+    ):
+        pass
+
+    def train(
+            self,
+            method="SNPE",
+            nsimulation=5000,
+            device="cpu",
+            data_device="cpu",
+    ):
+        pass
+
+    def infer(
+            self,
+            observations,
+            device="cpu",
+            nposterior=10000,
+            batch_size=512,
+    ):
+        pass
