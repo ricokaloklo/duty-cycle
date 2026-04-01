@@ -33,6 +33,7 @@ def visualize_duty_cycle(bit_ts, dt, use_tex=True):
             0, 1,
             color="tab:green",
             alpha=0.3,
+            rasterized=True,
         )
     # Plot the DOWN segments
     for down_segment in cont_down_segments:
@@ -48,13 +49,18 @@ def visualize_duty_cycle(bit_ts, dt, use_tex=True):
             color="tab:red",
             alpha=0.3,
             hatch="////",
+            rasterized=True,
         )
 
     ax.set_ylabel(r"${\rm detector\;state}$", fontsize=12)
     ax.set_yticks([_UP, _DOWN], [r"${\rm UP}$", r"${\rm DOWN}$"])
 
-    ax.grid(alpha=0.5)
+    ax.axvline(0.0, color="grey", linewidth=0.8, alpha=0.5)
+    ax.axvline(1.0, color="grey", linewidth=0.8, alpha=0.5)
+    ax.axhline(_UP, color="grey", linewidth=0.8, alpha=0.5)
+    ax.axhline(_DOWN, color="grey", linewidth=0.8, alpha=0.5)
     ax.set_xlabel(r"$t/T$", fontsize=12)
+    ax.tick_params(axis='both', which='major', labelsize=12)
 
     plt.rcParams = original_rcParams
     return fig
