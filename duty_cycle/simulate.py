@@ -315,22 +315,22 @@ class WeibullVLMC(IndependentUpDownSegments):
         return np.nan # Not used in this model
 
     def transition_prob_utd(self, idx, idx_lastchange, dt, cont_up_time):
-        idx_lastdead = int(np.floor(self.params["initial_deadtime_up"]/dt)) # This last index (relative to idx_lastchange) where the detector is still dead
-        if (idx - idx_lastchange) <= idx_lastdead:
-            return 0 # No transition possible during dead time
-        else:
-            return 1 - np.exp(
-                -( ((idx-idx_lastchange-idx_lastdead)*dt) / self.params["scale_up"] )**self.params["shape_up"] + ( ((idx-idx_lastchange-idx_lastdead-1)*dt) / self.params["scale_up"] )**self.params["shape_up"]
-            )
-    
+        n = idx - idx_lastchange
+        t_dead = self.params["initial_deadtime_up"]
+        lam = self.params["scale_up"]
+        k = self.params["shape_up"]
+        a = max(n*dt - t_dead, 0.0) / lam
+        b = max((n-1)*dt - t_dead, 0.0) / lam
+        return 1 - np.exp(-a**k + b**k)
+
     def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
-        idx_lastdead = int(np.floor(self.params["initial_deadtime_down"]/dt)) # This last index (relative to idx_lastchange) where the detector is still dead
-        if (idx - idx_lastchange) <= idx_lastdead:
-            return 0 # No transition possible during dead time
-        else:
-            return 1 - np.exp(
-                -( ((idx-idx_lastchange-idx_lastdead)*dt) / self.params["scale_down"] )**self.params["shape_down"] + ( ((idx-idx_lastchange-idx_lastdead-1)*dt) / self.params["scale_down"] )**self.params["shape_down"]
-            )
+        n = idx - idx_lastchange
+        t_dead = self.params["initial_deadtime_down"]
+        lam = self.params["scale_down"]
+        k = self.params["shape_down"]
+        a = max(n*dt - t_dead, 0.0) / lam
+        b = max((n-1)*dt - t_dead, 0.0) / lam
+        return 1 - np.exp(-a**k + b**k)
 
     def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None):
         if initial_state is None:
