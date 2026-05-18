@@ -169,4 +169,64 @@ def convert_start_end_indices_to_duration(start_idx, end_idx, dt):
     return (end_idx-start_idx)*dt
 
 def calculate_duty_factor(bit_ts):
+    """
+    Calculate the duty factor from a time series of UP and DOWN states.
+
+    Parameters
+    ----------
+    bit_ts : array_like
+        A time series of 'bits' of UP and DOWN as an array.
+    Returns
+    -------
+    duty_factor : float
+        The duty factor, defined as the fraction of time the detector is UP.
+    """
     return len(bit_ts[bit_ts == _UP])/len(bit_ts)
+
+def convert_state_bit_timeseries_to_duty_cycle_timeseries(bit_ts):
+    """
+    Convert a time series of UP and DOWN states to a time series of duty factors.
+
+    Parameters
+    ----------
+    bit_ts : array_like
+        A time series of 'bits' of UP and DOWN as an array.
+    Returns
+    -------
+    duty_cycle_ts : array_like
+        A time series of duty factors, where the duty factor at each time step is calculated from
+        the time series of UP and DOWN states up to that time step.
+    """
+    return [calculate_duty_factor(bit_ts[:i+1]) for i in range(len(bit_ts))]
+
+def convert_duty_cycle_timeseries_to_state_bit_timeseries(duty_cycle_ts):
+    """
+    Convert a time series of duty factors to a time series of UP and DOWN states.
+
+    Parameters
+    ----------
+    duty_cycle_ts : array_like
+        A time series of duty factors, where the duty factor at each time step is calculated from
+        the time series of UP and DOWN states up to that time step.
+    
+    Returns
+    -------
+    state_bit_ts : array_like
+        A time series of 'bits' of UP and DOWN as an array, where the state
+        at each time step is determined by whether the duty factor at that time step is greater than
+        or equal to the duty factor at the previous time step (UP) or not (DOWN).
+    """
+    state_bit_ts = np.ones_like(duty_cycle_ts)*_DOWN
+    # For the first time step, it is UP when the duty cycle is 1, and DOWN otherwise
+    state_bit_ts[0] = _UP if duty_cycle_ts[0] == 1 else _DOWN
+    # For the subsequent time steps, it is UP when the duty cycle is greater than or equal to
+    # the previous time step, and DOWN otherwise
+    for i in range(1, len(duty_cycle_ts)):
+        state_bit_ts[i] = _UP if duty_cycle_ts[i] >= duty_cycle_ts[i-1] else _DOWN
+
+    return state_bit_ts
+
+# Define aliases for the above functions, so that duty factor and duty cycle can be used interchangeably
+calculate_duty_cycle = calculate_duty_factor
+convert_state_bit_timeseries_to_duty_factor_timeseries = convert_state_bit_timeseries_to_duty_cycle_timeseries
+convert_duty_factor_timeseries_to_state_bit_timeseries = convert_duty_cycle_timeseries_to_state_bit_timeseries
