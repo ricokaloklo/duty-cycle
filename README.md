@@ -80,26 +80,38 @@ Measured on the GWOSC timelines in `duty_cycle/data` (analysis scripts are kept 
 
 ## How well it reproduces real runs
 
-Fifty simulated O3a, O3b and O4a runs (each detector on its own template, the run's own USGS
-catalog, 10 s resolution) against the real timelines; real value, then simulated median [5%, 95%]:
+Fifty simulated O2, O3a, O3b and O4a runs (each detector on its own template, the run's own USGS
+catalog and planned breaks, 10 s resolution) against the real timelines; real value, then simulated
+median [5%, 95%]:
 
-| Statistic | O3a | O3b | O4a |
-| --- | --- | --- | --- |
-| H1 duty factor | 0.710 / 0.740 [0.714, 0.760] | 0.784 / 0.777 [0.740, 0.810] | 0.653 / 0.681 [0.659, 0.711] |
-| L1 duty factor | 0.756 / 0.780 [0.749, 0.804] | 0.772 / 0.796 [0.765, 0.821] | 0.667 / 0.708 [0.667, 0.741] |
-| H1&L1 both UP | 0.584 / 0.603 [0.571, 0.629] | 0.655 / 0.646 [0.598, 0.678] | 0.517 / 0.503 [0.480, 0.542] |
-| >= 2 detectors UP | 0.817 / 0.844 [0.826, 0.857] | 0.847 / 0.862 [0.839, 0.878] | (H1, L1 only) |
-| H1-L1 coincident losses (excess) | 43 / 45 [31, 56] | 39 / 34 [22, 49] | 62 / 61 [44, 75] |
-| H1 UP segments | 545 / 571 [528, 622] | 414 / 422 [378, 462] | 823 / 855 [795, 910] |
-| L1 UP segments | 535 / 568 [519, 630] | 352 / 399 [361, 443] | 568 / 673 [624, 722] |
-| L1 weekly duty-factor std | 0.123 / 0.064 [0.046, 0.093] | 0.113 / 0.071 [0.051, 0.096] | 0.180 / 0.098 [0.083, 0.124] |
+| Statistic | O2 | O3A | O3B | O4A |
+| --- | --- | --- | --- | --- |
+| H1 duty factor | 0.588 / 0.629 [0.601, 0.647] | 0.710 / 0.739 [0.710, 0.764] | 0.784 / 0.780 [0.748, 0.805] | 0.674 / 0.690 [0.669, 0.711] |
+| L1 duty factor | 0.574 / 0.600 [0.571, 0.622] | 0.756 / 0.777 [0.748, 0.803] | 0.772 / 0.794 [0.772, 0.824] | 0.690 / 0.709 [0.683, 0.734] |
+| H1&L1 both UP | 0.441 / 0.443 [0.413, 0.466] | 0.584 / 0.603 [0.560, 0.632] | 0.655 / 0.646 [0.622, 0.679] | 0.534 / 0.511 [0.478, 0.536] |
+| >=2 detectors UP | (no V1) | 0.817 / 0.842 [0.824, 0.858] | 0.847 / 0.858 [0.844, 0.879] | (no V1) |
+| H1-L1 coincident losses (excess) | 57 / 68 [51, 85] | 43 / 46 [34, 55] | 39 / 37 [27, 47] | 52 / 50 [39, 66] |
+| H1 UP segments | 828 / 888 [816, 981] | 545 / 576 [532, 618] | 414 / 420 [390, 461] | 814 / 825 [746, 891] |
+| L1 UP segments | 830 / 927 [862, 995] | 535 / 576 [523, 619] | 352 / 404 [351, 445] | 559 / 642 [585, 704] |
+| L1 weekly DF std | 0.240 / 0.210 [0.202, 0.223] | 0.123 / 0.060 [0.045, 0.076] | 0.113 / 0.070 [0.051, 0.094] | 0.169 / 0.090 [0.076, 0.117] |
+
+### Collocated detectors (site-level coupling, a test on S5)
+
+S5 (2005-2007) had two collocated detectors at LIGO Hanford, H1 and H2. They were tightly coupled: 27%
+of H1 lock losses had an H2 loss within 10 s (chance: 0.3%), and P(both DOWN) was 3.1 times the
+independent value. The opt-in site mechanisms (simultaneous site shocks with shared outages, a shared
+maintenance window, and earthquake responses coupled through a site copula) reproduce about two thirds
+of that coupling without changing each detector's duty factor: 20% simultaneous losses and a ratio of
+1.9, against 0.3% and 1.4 without them. They are not yet exposed through `NetworkGenerator`.
 
 Known limitations:
 
 - Duty factors come out 1-4 points high and the time with no detector UP too low (0.02 vs 0.03):
   correlated bad stretches are missing.
-- Week-to-week variability is too low for L1 and O4a H1. Consecutive lock durations are positively
-  correlated (slow drifts in detector condition), which a renewal model cannot produce.
+- Week-to-week variability is too low, and detectors do not vary together. In S5 the weekly duty
+  factors of H1 and H2 correlate at +0.68 and even those of H1 and L1 at +0.60 (simulated: ~0.2 and
+  ~0): detector condition drifts on timescales of weeks to months, partly shared across a site and the
+  whole network (run-long improvement, worse winters). A renewal model cannot produce this.
 - The lock-loss rate depends on the time of day and is lower at weekends; only the scheduled
   maintenance is modelled.
 - The earthquake response is pooled over O1-O4a and over-predicts H1 in O3, when H1 had become less
