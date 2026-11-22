@@ -83,6 +83,11 @@ def load_template(name):
     }
 
 
+def _catalog_rate_per_day(path):
+    times = pd.to_datetime(pd.read_csv(path)["time"], utc=True)
+    return len(times) / ((times.max() - times.min()).total_seconds() / 86400)
+
+
 def _tails_in_days(tails_hours):
     return {
         state: {"threshold": t["threshold"] / 24.0, "values": np.asarray(t["values"]) / 24.0, "probability": t["probability"]}
@@ -112,8 +117,13 @@ class NetworkGenerator:
     earthquake_response : dict or None, optional
         Detector name -> (a, b_mag, c_logdist) for MagnitudeDependentTeleseismicActivity;
         required for detectors without a default response (anything but H1, L1, V1).
-    earthquake_rate_per_day : float, optional
-        Rate of catalog (M>=5) events.
+    earthquake_rate_per_day : float or None, optional
+        Rate of catalog events; by default the number of events over the catalog's span
+        (5.84 per day for the bundled 2025 M>=5 catalog).
+    earthquake_catalog : str or None, optional
+        Path to a USGS CSV catalog (columns time, latitude, longitude, mag) to draw events
+        from, e.g. the catalog of a past run for faithful instances of it; by default the
+        bundled 2025 M>=5 catalog.
     maintenance : bool, optional
         Include scheduled weekly maintenance. By default True.
     maintenance_schedule : dict or None, optional
@@ -138,7 +148,8 @@ class NetworkGenerator:
         coordinates=None,
         earthquakes=True,
         earthquake_response=None,
-        earthquake_rate_per_day=DEFAULT_EARTHQUAKE_RATE_PER_DAY,
+        earthquake_rate_per_day=None,
+        earthquake_catalog=None,
         maintenance=True,
         maintenance_schedule=None,
         common_cause=None,
@@ -152,6 +163,11 @@ class NetworkGenerator:
         self.coordinates = dict(detector_coordinates)
         if coordinates is not None:
             self.coordinates.update(coordinates)
+        if earthquake_rate_per_day is None:
+            earthquake_rate_per_day = (
+                DEFAULT_EARTHQUAKE_RATE_PER_DAY if earthquake_catalog is None
+                else _catalog_rate_per_day(earthquake_catalog)
+            )
         self.earthquake_rate_per_day = earthquake_rate_per_day
 
         if common_cause is None:
@@ -178,9 +194,10 @@ class NetworkGenerator:
         )
         disturbances, disturbed = {}, {}
         if earthquakes:
-            disturbances["earthquakes"] = functools.partial(
-                MagnitudeDependentTeleseismicActivity, response=earthquake_response
-            )
+            kwargs = {"response": earthquake_response}
+            if earthquake_catalog is not None:
+                kwargs["catalog_path"] = earthquake_catalog
+            disturbances["earthquakes"] = functools.partial(MagnitudeDependentTeleseismicActivity, **kwargs)
             disturbed["earthquakes"] = self.detectors
         schedule = {name: dict(entry) for name, entry in ScheduledMaintenance.default_schedule.items()}
         # A detector running on its own template resamples that run's observed maintenance outages
