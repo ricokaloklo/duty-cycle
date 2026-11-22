@@ -71,7 +71,7 @@ def simulate_summaries(simulate, thetas, ncore=1, seed=None, progress=True):
     return np.array([r if r is not None and len(r) == nstat else np.full(nstat, np.nan) for r in results])
 
 
-def train_posterior(thetas, stats, prior, density_estimator="maf", device="cpu", **train_kwargs):
+def train_posterior(thetas, stats, prior, density_estimator="maf", device="cpu", show_progress_bars=True, **train_kwargs):
     """
     Train a neural posterior estimator on simulated (theta, statistics) pairs.
 
@@ -85,7 +85,7 @@ def train_posterior(thetas, stats, prior, density_estimator="maf", device="cpu",
     thetas = torch.as_tensor(np.asarray(thetas), dtype=torch.float32)
     stats = torch.as_tensor(np.asarray(stats), dtype=torch.float32)
     ok = torch.isfinite(stats).all(dim=1)
-    inference = NPE(prior=prior, density_estimator=density_estimator, device=device)
+    inference = NPE(prior=prior, density_estimator=density_estimator, device=device, show_progress_bars=show_progress_bars)
     estimator = inference.append_simulations(thetas[ok], stats[ok]).train(**train_kwargs)
     return inference.build_posterior(estimator)
 
