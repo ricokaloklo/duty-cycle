@@ -2,7 +2,7 @@ import numpy as np
 
 from . import _UP, _DOWN, _UNDEF
 from .simulate import Simulator
-from .simulate_external import GlobalExternalDisturbance, ScheduledDowntime, WeibullCondition
+from .simulate_external import GlobalExternalDisturbance, ScheduledDowntime, WeibullCondition, joint_condition_factors
 
 class NetworkSimulator(Simulator):
     sep_char: str = '^'
@@ -351,20 +351,13 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         """Event-driven equivalent of _simulate: draws whole segments instead of single steps."""
         output = {}
         intervals = {name: [] for name in self.components}
-        scales = {}
+        covering = {}  # component -> [(condition, series)]
         for name, disturbance in self.disturbances.items():
             if isinstance(disturbance, WeibullCondition):
                 series = disturbance.simulate_condition()
                 output[name] = series
                 for component_name in self.disturbed_components.get(name, []):
-                    component = self.components[component_name]
-                    factors = disturbance.duration_factors(
-                        component.duration_distribution(_UP).mean(), component.duration_distribution(_DOWN).mean()
-                    )
-                    sc = scales.setdefault(component_name, {"up": np.ones(self.nmax), "down": np.ones(self.nmax)})
-                    for state in ("up", "down"):
-                        good, bad = factors[state]
-                        sc[state] *= np.where(series == _UP, good, bad)
+                    covering.setdefault(component_name, []).append((disturbance, series))
                 continue
             if isinstance(disturbance, ScheduledDowntime):
                 series = np.full(self.nmax, _DOWN)
@@ -379,6 +372,15 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                 initial_state = disturbance.default_initial_state
             states, lengths = disturbance.simulate_segment_lengths(initial_state, self.nmax)
             output[name] = np.repeat(states, lengths)
+
+        scales = {}
+        for component_name, conds in covering.items():
+            component = self.components[component_name]
+            up_scale, down_scale = joint_condition_factors(
+                [c for c, _ in conds], [sr for _, sr in conds],
+                component.duration_distribution(_UP).mean(), component.duration_distribution(_DOWN).mean(),
+            )
+            scales[component_name] = {"up": up_scale, "down": down_scale}
 
         forced = self._forced_down_steps(
             {name: series for name, series in output.items()

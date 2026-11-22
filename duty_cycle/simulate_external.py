@@ -448,6 +448,72 @@ class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDi
 
 
 
+def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, mean_down):
+    """
+    Normalisation constants (c_u, c_d) of condition-dependent duration factors.
+
+    In regime j (a combination of GOOD/BAD conditions, occupying a fraction fractions[j] of
+    the time), UP and DOWN durations are multiplied by c_u up_factors[j] and c_d
+    down_factors[j]. The constants keep the detector's long-run lock-loss rate
+    1 / (mean_up + mean_down) and duty factor mean_up / (mean_up + mean_down), treating the
+    regimes as long compared with single segments.
+    """
+    from scipy.optimize import fsolve
+    pi, g, h = (np.asarray(x, dtype=float) for x in (fractions, up_factors, down_factors))
+    assert np.all(g > 0) and np.all(h > 0), "duration factors must be positive"
+    rate, duty = 1.0 / (mean_up + mean_down), mean_up / (mean_up + mean_down)
+
+    def equations(log_c):
+        cu, cd = np.exp(log_c)
+        cycle = cu * g * mean_up + cd * h * mean_down
+        return [np.log(np.sum(pi / cycle) / rate), np.sum(pi * cu * g * mean_up / cycle) - duty]
+
+    cu, cd = np.exp(fsolve(equations, [0.0, 0.0], xtol=1e-10))
+    return cu, cd
+
+
+def joint_condition_factors(conditions, series, mean_up, mean_down):
+    """
+    Per-step UP and DOWN duration multipliers for a detector covered by several conditions.
+
+    The conditions are independent, so the joint regimes are all GOOD/BAD combinations, with
+    time fractions given by the products of the individual fractions; the factors of the
+    conditions in BAD multiply, and the result is normalised jointly
+    (normalise_condition_factors).
+
+    Parameters
+    ----------
+    conditions : list of WeibullCondition
+    series : list of np.ndarray
+        Each condition's state per step (_UP = GOOD, _DOWN = BAD).
+    mean_up, mean_down : float
+        The detector's mean UP and DOWN durations.
+
+    Returns
+    -------
+    up_scale, down_scale : np.ndarray
+    """
+    import itertools
+    fractions, g, h = [], [], []
+    for combo in itertools.product((0, 1), repeat=len(conditions)):
+        f, gu, hd = 1.0, 1.0, 1.0
+        for bad, c in zip(combo, conditions):
+            pb = c.fraction_bad()
+            f *= pb if bad else 1.0 - pb
+            if bad:
+                gu *= c.params["up_factor_bad"]
+                hd *= c.params["down_factor_bad"]
+        fractions.append(f); g.append(gu); h.append(hd)
+    cu, cd = normalise_condition_factors(fractions, g, h, mean_up, mean_down)
+    up_scale = np.full(len(series[0]), cu)
+    down_scale = np.full(len(series[0]), cd)
+    for c, sr in zip(conditions, series):
+        bad = sr == _DOWN
+        up_scale[bad] *= c.params["up_factor_bad"]
+        down_scale[bad] *= c.params["down_factor_bad"]
+    return up_scale, down_scale
+
+
 class WeibullCondition(WeibullVLMC):
     """
     A slow condition process shared by several detectors (e.g. a site, or a whole network).
@@ -460,12 +526,10 @@ class WeibullCondition(WeibullVLMC):
     down_factor_bad (> 1: longer relocks), relative to GOOD.
 
     The factors are normalised per detector so that its long-run lock-loss rate and duty
-    factor are those of its own model: with mean UP and DOWN durations mu_u and mu_d and a
-    fraction pi_r of the time in regime r, the UP and DOWN durations are scaled by
-    c_u g_r and c_d h_r (g, h = 1 in GOOD, up_factor_bad, down_factor_bad in BAD), with c_u, c_d
-    such that sum_r pi_r / (c_u g_r mu_u + c_d h_r mu_d) = 1 / (mu_u + mu_d) and
-    sum_r pi_r c_u g_r mu_u / (c_u g_r mu_u + c_d h_r mu_d) = mu_u / (mu_u + mu_d). This treats the
-    chunks as long compared with single segments. The condition then changes when the
+    factor are those of its own model (normalise_condition_factors); a detector covered by
+    several conditions (e.g. its own, its site's and the network's) is normalised jointly
+    over all their combinations (joint_condition_factors). This treats the chunks as long
+    compared with single segments. The condition then changes when the
     downtime happens (clustered in bad stretches, shared by the covered detectors) rather
     than how much there is. Only the segment-wise network simulation supports it.
     """
@@ -484,27 +548,19 @@ class WeibullCondition(WeibullVLMC):
 
     def duration_factors(self, mean_up, mean_down):
         """
-        Duration multipliers for a detector with the given mean UP and DOWN durations.
+        Duration multipliers for a detector with the given mean UP and DOWN durations, when this
+        is the only condition covering it (see joint_condition_factors for several).
 
         Returns
         -------
         factors : dict
             {"up": (factor in GOOD, factor in BAD), "down": (factor in GOOD, factor in BAD)}.
         """
-        from scipy.optimize import fsolve
-        pi = np.array([1.0 - self.fraction_bad(), self.fraction_bad()])
-        g = np.array([1.0, self.params["up_factor_bad"]])
-        h = np.array([1.0, self.params["down_factor_bad"]])
-        assert np.all(g > 0) and np.all(h > 0), "duration factors must be positive"
-        rate, duty = 1.0 / (mean_up + mean_down), mean_up / (mean_up + mean_down)
-
-        def equations(log_c):
-            cu, cd = np.exp(log_c)
-            cycle = cu * g * mean_up + cd * h * mean_down
-            return [np.log(np.sum(pi / cycle) / rate), np.sum(pi * cu * g * mean_up / cycle) - duty]
-
-        cu, cd = np.exp(fsolve(equations, [0.0, 0.0], xtol=1e-10))
-        return {"up": (cu, cu * g[1]), "down": (cd, cd * h[1])}
+        cu, cd = normalise_condition_factors(
+            [1.0 - self.fraction_bad(), self.fraction_bad()],
+            [1.0, self.params["up_factor_bad"]], [1.0, self.params["down_factor_bad"]], mean_up, mean_down,
+        )
+        return {"up": (cu, cu * self.params["up_factor_bad"]), "down": (cd, cd * self.params["down_factor_bad"])}
 
     def simulate_condition(self):
         """GOOD (_UP) / BAD (_DOWN) state per step, starting in the stationary mix."""

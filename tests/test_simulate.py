@@ -292,3 +292,23 @@ def test_condition_fraction_bad():
     up, down = np.array(f["up"]) * 0.3, np.array(f["down"]) * 0.05
     assert np.isclose(np.sum(pi / (up + down)), 1 / 0.35)
     assert np.isclose(np.sum(pi * up / (up + down)), 0.3 / 0.35)
+
+
+def test_two_conditions_preserve_rates():
+    from duty_cycle.simulate_external import WeibullCondition
+    rates = {}
+    for n_cond in (0, 2):
+        net = IndependentUpDownSegmentsNetworkSimulator(nmax=400 * 288, duration=400.0, truncate_output=False, random_seed=26)
+        net.initialize_network(components={"A": WeibullVLMC}, components_coords={"A": (0.0, 0.0)})
+        params = [0.3, 1.0, 0.0, 0.05, 1.0, 0.0]
+        if n_cond:
+            net.initialize_disturbances({"c1": WeibullCondition, "c2": WeibullCondition}, {"c1": ["A"], "c2": ["A"]})
+            params += [20.0, 1.0, 0.0, 5.0, 1.0, 0.0, 0.2, 4.0] + [8.0, 1.0, 0.0, 3.0, 1.0, 0.0, 0.3, 3.0]
+        losses, duty = [], []
+        for _ in range(4):
+            out = net.simulate_duty_cycle(params)
+            losses.append(np.sum(np.diff(out["A"]) == -1) / 400.0)
+            duty.append(np.mean(out["A"] == _UP))
+        rates[n_cond] = (np.mean(losses), np.mean(duty))
+    assert abs(rates[2][0] / rates[0][0] - 1) < 0.1, rates
+    assert abs(rates[2][1] - rates[0][1]) < 0.02, rates
