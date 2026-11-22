@@ -21,7 +21,8 @@ class PoissonProcessExternalDisturbance(MemorylessMarkovChain):
     while _DOWN means no disturbance.
     
     Therefore, the transition probability from _DOWN to _UP
-    = \lambda / nmax, where lambda is the rate of the Poisson process,
+    = rate * dt, where rate is the rate of the Poisson process per unit time
+    (per T when duration=1, so that rate * dt = rate / nmax),
     and dt is the time step of the simulation.
 
     The transition probability from _UP to _DOWN = 1, since we assume
@@ -36,7 +37,7 @@ class PoissonProcessExternalDisturbance(MemorylessMarkovChain):
         return 1.0
 
     def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
-        return self.params["rate"] / self.nmax
+        return self.params["rate"] * self.dt
 
 class TeleseismicActivity(PoissonProcessExternalDisturbance, GlobalExternalDisturbance):
     wave_speed_km_per_dt = np.nan
@@ -53,6 +54,11 @@ class TeleseismicActivity(PoissonProcessExternalDisturbance, GlobalExternalDistu
             self.earthquake_catalog = load_earthquake_catalog()
         else:
             self.earthquake_catalog = pd.read_csv(catalog_path)
+        self._cache_origin_coords()
+
+    def _cache_origin_coords(self):
+        self._origin_lats = self.earthquake_catalog["latitude"].to_numpy()
+        self._origin_lons = self.earthquake_catalog["longitude"].to_numpy()
 
     def sample_origin_coords_from_file(self):
         """
@@ -65,11 +71,13 @@ class TeleseismicActivity(PoissonProcessExternalDisturbance, GlobalExternalDistu
 
         Returns
         -------
-        origins : a tuple
-            A sample of (latitude, longitude) tuple.
+        origin : dict
+            A sample with keys "latitude" and "longitude".
         """
-        sampled_origin = self.earthquake_catalog.sample(n=1)[["latitude", "longitude"]].iloc[0]
-        return sampled_origin
+        if getattr(self, "_origin_lats", None) is None:
+            self._cache_origin_coords()
+        i = self.rng.integers(len(self._origin_lats))
+        return {"latitude": self._origin_lats[i], "longitude": self._origin_lons[i]}
 
     def compute_time_delay_steps(self, origin_coords, components_coords, speed=None):
         """
@@ -87,7 +95,8 @@ class TeleseismicActivity(PoissonProcessExternalDisturbance, GlobalExternalDistu
             A dictionary where keys are component names and values are
             tuples of (latitude, longitude) for each component.
         speed : float or None, optional
-            The speed of the seismic wave in km/[dt]. If None, use
+            The speed of the seismic wave in km per unit time (the unit of
+            duration, e.g. km/day if the duration is in days). If None, use
             the default wave speed defined in the class, by default None.
 
         Returns

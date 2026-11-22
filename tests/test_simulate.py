@@ -1,0 +1,144 @@
+import multiprocessing as mp
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from duty_cycle import _UP, _DOWN
+from duty_cycle.simulate import WeibullVLMC, MemorylessMarkovChain
+from duty_cycle.simulate_network import IndependentUpDownSegmentsNetworkSimulator
+from duty_cycle.simulate_external import TeleseismicActivity
+from duty_cycle.utils import detector_coordinates, find_contiguous_up_and_down_segments
+
+WEIBULL_PARAMS = [
+    [0.05, 1.0, 0.0, 0.02, 1.0, 0.0],
+    [0.05, 2.5, 0.01, 0.02, 0.6, 0.005],
+    [0.2, 0.5, 0.003, 0.01, 3.0, 0.002],
+]
+
+
+def complete_lengths(series_list):
+    """Lengths (in steps) of complete UP and DOWN segments, excluding the censored last one."""
+    up, down = [], []
+    for bit_ts in series_list:
+        up_segs, down_segs = find_contiguous_up_and_down_segments(bit_ts)
+        segs = sorted([(s, e, 1) for s, e in up_segs] + [(s, e, 0) for s, e in down_segs])[:-1]
+        for s, e, is_up in segs:
+            (up if is_up else down).append(e - s + 1)
+    return np.array(up), np.array(down)
+
+
+def assert_same_distribution(a, b, alpha=1e-3):
+    # Two-sample Anderson-Darling on discrete data; tiny alpha keeps the suite stable
+    res = stats.anderson_ksamp([a, b], variant="midrank", method=stats.PermutationMethod(n_resamples=200, random_state=0))
+    assert res.pvalue > alpha, f"distributions differ (p={res.pvalue})"
+
+
+@pytest.mark.parametrize("params", WEIBULL_PARAMS)
+def test_weibull_segment_matches_stepwise(params):
+    sim = WeibullVLMC(nmax=500, truncate_output=False, random_seed=1)
+    fast = [sim.simulate_duty_cycle(params) for _ in range(300)]
+    slow = [sim.simulate_duty_cycle(params, method="stepwise") for _ in range(300)]
+    assert all(len(x) == 500 for x in fast)
+    up_fast, down_fast = complete_lengths(fast)
+    up_slow, down_slow = complete_lengths(slow)
+    assert_same_distribution(up_fast, up_slow)
+    assert_same_distribution(down_fast, down_slow)
+    # Duty factor
+    df_fast = [np.mean(x == _UP) for x in fast]
+    df_slow = [np.mean(x == _UP) for x in slow]
+    assert abs(np.mean(df_fast) - np.mean(df_slow)) < 5 * np.std(df_slow) / np.sqrt(len(df_slow)) + 1e-3
+
+
+def test_weibull_deadtime_is_respected():
+    sim = WeibullVLMC(nmax=1000, truncate_output=False, random_seed=2)
+    lengths = []
+    for _ in range(50):
+        up, down = complete_lengths([sim.simulate_duty_cycle([0.01, 1.0, 0.02, 0.01, 1.0, 0.005])])
+        lengths.append((up.min(), down.min()))
+    lengths = np.array(lengths)
+    # A segment cannot end before the dead time: L*dt > t_dead
+    assert lengths[:, 0].min() * sim.dt > 0.02
+    assert lengths[:, 1].min() * sim.dt > 0.005
+
+
+def test_markov_segment_matches_stepwise():
+    sim = MemorylessMarkovChain(nmax=400, truncate_output=False, random_seed=3)
+    fast = [sim.simulate_duty_cycle([0.05, 0.2]) for _ in range(200)]
+    slow = [sim.simulate_duty_cycle([0.05, 0.2], method="stepwise") for _ in range(200)]
+    for a, b in zip(complete_lengths(fast), complete_lengths(slow)):
+        assert_same_distribution(a, b)
+
+
+def test_truncate_output_drops_last_segment():
+    sim = WeibullVLMC(nmax=500, truncate_output=True, random_seed=4)
+    for _ in range(20):
+        out = sim.simulate_duty_cycle(WEIBULL_PARAMS[0])
+        assert len(out) < 500
+
+
+def test_same_seed_is_reproducible():
+    a = WeibullVLMC(nmax=300, random_seed=5).simulate_duty_cycle(WEIBULL_PARAMS[1])
+    b = WeibullVLMC(nmax=300, random_seed=5).simulate_duty_cycle(WEIBULL_PARAMS[1])
+    np.testing.assert_array_equal(a, b)
+
+
+def _draw(args):
+    sim, seed = args
+    sim.set_rng(seed)
+    return sim.rng.random()
+
+
+def test_forked_workers_draw_different_numbers():
+    sim = WeibullVLMC(nmax=10, random_seed=6)
+    seeds = np.random.SeedSequence(0).spawn(8)
+    with mp.get_context("fork").Pool(4) as pool:
+        draws = pool.map(_draw, [(sim, s) for s in seeds], chunksize=1)
+    assert len(set(draws)) == 8
+
+
+def make_network(seed):
+    net = IndependentUpDownSegmentsNetworkSimulator(nmax=600, truncate_output=False, random_seed=seed)
+    net.initialize_network(
+        components={"H1": WeibullVLMC, "L1": WeibullVLMC, "V1": WeibullVLMC},
+        components_coords=detector_coordinates,
+    )
+    net.initialize_disturbances(
+        disturbances={"teleseismic": TeleseismicActivity},
+        disturbed_components={"teleseismic": ["H1", "L1", "V1"]},
+    )
+    net.disturbances["teleseismic"].wave_speed_km_per_dt = 3.5 * 86400
+    return net
+
+
+def network_summaries(outputs):
+    rows = []
+    for out in outputs:
+        h1, l1 = out["H1"], out["L1"]
+        rows.append([
+            np.mean(h1 == _UP),
+            np.mean(l1 == _UP),
+            np.mean((h1 == _UP) & (l1 == _UP)),
+            np.sum(np.diff(h1) == -1),  # H1 UP->DOWN transitions
+            np.sum(out["teleseismic"] == _UP),
+        ])
+    return np.array(rows)
+
+
+def test_network_segment_matches_stepwise():
+    # Long UP segments and a high earthquake rate, so that forcing dominates
+    params = [0.5, 1.5, 0.0, 0.01, 1.0, 0.002] * 3 + [30.0]
+    net = make_network(seed=7)
+    assert net.param_names[-1] == "rate^teleseismic"
+    fast = network_summaries([net.simulate_duty_cycle(params) for _ in range(300)])
+    slow = network_summaries([net.simulate_duty_cycle(params, method="stepwise") for _ in range(300)])
+    for j in range(fast.shape[1]):
+        assert_same_distribution(fast[:, j], slow[:, j])
+
+
+def test_network_rng_is_shared():
+    net = make_network(seed=8)
+    assert net.components["H1"].rng is net.rng
+    assert net.disturbances["teleseismic"].rng is net.rng
+    net.set_rng(9)
+    assert net.components["L1"].rng is net.rng

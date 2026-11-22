@@ -297,7 +297,9 @@ class EmbeddingNetworkInference(SimulationBasedInference):
     @staticmethod
     def _simulate_worker(args):
         """Worker function for multiprocessing. Each worker gets its own simulator copy."""
-        theta, nrealizations, simulator, component_names, max_num_segments = args
+        theta, nrealizations, simulator, component_names, max_num_segments, seed = args
+        # A forked worker inherits the parent's generator state, so reseed per task
+        simulator.set_rng(seed)
         dt = simulator.dt
         realization_features = []
         for _ in range(nrealizations):
@@ -307,7 +309,7 @@ class EmbeddingNetworkInference(SimulationBasedInference):
             )
         pooled = np.concatenate(realization_features, axis=0)
         if len(pooled) > max_num_segments:
-            idx = np.random.choice(len(pooled), max_num_segments, replace=False)
+            idx = simulator.rng.choice(len(pooled), max_num_segments, replace=False)
             pooled = pooled[idx]
         return pooled
 
@@ -335,9 +337,13 @@ class EmbeddingNetworkInference(SimulationBasedInference):
         thetas = self.prior.sample((nsimulation,))
 
         if ncore > 1:
+            # One independent child seed per task, derived from the simulator's generator
+            seeds = np.random.SeedSequence(
+                int(self.simulator.rng.integers(2**63))
+            ).spawn(nsimulation)
             worker_args = [
                 (thetas[i], self.nrealizations, self.simulator,
-                 self.component_names, self.max_num_segments)
+                 self.component_names, self.max_num_segments, seeds[i])
                 for i in range(nsimulation)
             ]
             with mp.Pool(ncore) as pool:
@@ -355,7 +361,7 @@ class EmbeddingNetworkInference(SimulationBasedInference):
                     realization_features.append(self._simulate_one(theta_i))
                 pooled = np.concatenate(realization_features, axis=0)
                 if len(pooled) > self.max_num_segments:
-                    idx = np.random.choice(len(pooled), self.max_num_segments, replace=False)
+                    idx = self.simulator.rng.choice(len(pooled), self.max_num_segments, replace=False)
                     pooled = pooled[idx]
                 features_list.append(pooled)
 
@@ -519,7 +525,7 @@ class EmbeddingNetworkInference(SimulationBasedInference):
 
         # Subsample if exceeding the training-time max
         if len(pooled) > self._actual_max_segments:
-            idx = np.random.choice(len(pooled), self._actual_max_segments, replace=False)
+            idx = self.simulator.rng.choice(len(pooled), self._actual_max_segments, replace=False)
             pooled = pooled[idx]
 
         # Pad to expected shape: (1, _actual_max_segments, feature_dim)

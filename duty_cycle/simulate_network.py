@@ -30,6 +30,12 @@ class NetworkSimulator(Simulator):
         self.disturbances = {}
         self.disturbed_components = {}
 
+    def set_rng(self, seed_or_rng=None):
+        """Set the random number generator, shared by all components and disturbances."""
+        super().set_rng(seed_or_rng)
+        for member in list(getattr(self, "components", {}).values()) + list(getattr(self, "disturbances", {}).values()):
+            member.rng = self.rng
+
     def initialize_network(self, components, components_coords=None, sep_char='^'):
         """
         Initialize a network of components for simulation.
@@ -45,7 +51,9 @@ class NetworkSimulator(Simulator):
         sep_char : str, optional
             A separator character used in naming components, by default '^'.
         """
-        self.components = {name: simulator(nmax=self.nmax) for name, simulator in components.items()}
+        self.components = {name: simulator(nmax=self.nmax, duration=self.duration) for name, simulator in components.items()}
+        for component in self.components.values():
+            component.rng = self.rng
         self.components_coords = components_coords if components_coords is not None else {}
         self.sep_char = sep_char
         self.register_params(self.components)
@@ -61,7 +69,9 @@ class NetworkSimulator(Simulator):
         disturbed_components : dict
             A dictionary where keys are disturbance names and values are lists of component names affected by the disturbance.
         """
-        self.disturbances = {name: simulator(nmax=self.nmax) for name, simulator in disturbances.items()}
+        self.disturbances = {name: simulator(nmax=self.nmax, duration=self.duration) for name, simulator in disturbances.items()}
+        for disturbance in self.disturbances.values():
+            disturbance.rng = self.rng
         self.register_params(self.disturbances)
         # Check if the disturbed components exist in the components
         for disturbance_name, component_names in disturbed_components.items():
@@ -112,7 +122,7 @@ class NetworkSimulator(Simulator):
         output : dict
             A dictionary containing the simulation results.
         """
-        return NotImplementedError
+        raise NotImplementedError
 
 class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
     def _simulate_step_for_disturbances(
@@ -245,7 +255,97 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
 
         return output
 
-    def simulate_duty_cycle(self, simulation_params, initial_state_dict=None, idx_lastchange_dict=0, cont_up_time_dict=None, cont_down_time_dict=None):
+    def _forced_down_steps(self, disturbance_outputs):
+        """
+        Steps at which each component is forced DOWN by the disturbances.
+
+        Parameters
+        ----------
+        disturbance_outputs : dict
+            Disturbance name -> state time series (_UP marks a triggered disturbance).
+
+        Returns
+        -------
+        forced : dict
+            Component name -> sorted unique array of steps.
+        """
+        forced = {name: [] for name in self.components}
+        for disturbance_name, series in disturbance_outputs.items():
+            component_names = self.disturbed_components.get(disturbance_name, [])
+            if len(component_names) == 0:
+                continue
+            # As in the step-wise simulation, step 0 holds the initial state and never triggers
+            event_idxs = np.flatnonzero(series[1:] == _UP) + 1
+            disturbance = self.disturbances[disturbance_name]
+            if isinstance(disturbance, GlobalExternalDisturbance):
+                component_coords = {
+                    name: (self.components_coords[name]["latitude"], self.components_coords[name]["longitude"])
+                    for name in component_names
+                }
+                for idx in event_idxs:
+                    origin_coords = disturbance.sample_origin_coords_from_file()
+                    time_delay_steps = disturbance.compute_time_delay_steps(
+                        (origin_coords["latitude"], origin_coords["longitude"]),
+                        component_coords,
+                    )
+                    for name in component_names:
+                        if idx + time_delay_steps[name] < self.nmax:
+                            forced[name].append(idx + time_delay_steps[name])
+            else:
+                for name in component_names:
+                    forced[name].extend(event_idxs.tolist())
+        return {name: np.unique(np.asarray(steps, dtype=np.int64)) for name, steps in forced.items()}
+
+    def _simulate_component_with_forcing(self, component, initial_state, forced_steps):
+        """
+        Draw the segments of one component, starting a fresh DOWN segment at every forced step.
+
+        This reproduces the step-wise rule: a forced step always begins a new DOWN segment,
+        cutting short the current segment (and restarting the clock if it was already DOWN).
+        """
+        if len(forced_steps) == 0:
+            states, lengths = component.simulate_segment_lengths(initial_state, self.nmax)
+            return np.repeat(states, lengths)
+
+        output = np.empty(self.nmax, dtype=int)
+        t, state, j = 0, initial_state, 0
+        while t < self.nmax:
+            end = t + int(component.sample_segment_lengths(state, 1)[0])
+            while j < len(forced_steps) and forced_steps[j] <= t:
+                j += 1
+            if j < len(forced_steps) and forced_steps[j] <= end:
+                f = forced_steps[j]
+                output[t:f] = state
+                t, state = f, _DOWN
+            else:
+                output[t:min(end, self.nmax)] = state
+                t, state = end, (_DOWN if state == _UP else _UP)
+        return output
+
+    def _simulate_segments(self, initial_state_dict):
+        """Event-driven equivalent of _simulate: draws whole segments instead of single steps."""
+        output = {}
+        for name, disturbance in self.disturbances.items():
+            initial_state = initial_state_dict[name]
+            if initial_state is None:
+                initial_state = disturbance.default_initial_state
+            states, lengths = disturbance.simulate_segment_lengths(initial_state, self.nmax)
+            output[name] = np.repeat(states, lengths)
+
+        forced = self._forced_down_steps(output)
+
+        for name, component in self.components.items():
+            initial_state = initial_state_dict[name]
+            if initial_state is None:
+                initial_state = component.default_initial_state
+            if initial_state not in (_UP, _DOWN):
+                raise ValueError(f"initial state must be either _UP or _DOWN for {name}")
+            output[name] = self._simulate_component_with_forcing(component, initial_state, forced[name])
+
+        # Keep the same key order as the step-wise simulation
+        return {name: output[name] for name in list(self.components) + list(self.disturbances)}
+
+    def simulate_duty_cycle(self, simulation_params, initial_state_dict=None, idx_lastchange_dict=0, cont_up_time_dict=None, cont_down_time_dict=None, method="segment"):
         """
         Simulate the duty cycle of the network, with components having independent up/down segments.
 
@@ -261,6 +361,10 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             A dictionary containing the continuous up times for each component, by default None.
         cont_down_time_dict : float, None, or dict, optional
             A dictionary containing the continuous down times for each component, by default None.
+        method : str, optional
+            "segment" (default) draws whole segments, which is much faster; "stepwise" runs the
+            original step-by-step reference simulation. Resuming from a non-default
+            idx_lastchange_dict or cont_*_time_dict always uses "stepwise".
 
         Returns
         -------
@@ -292,4 +396,12 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             else:
                 kwargs_dict['cont_down_time_dict'][name] = cont_down_time_dict
 
+        assert method in ("segment", "stepwise"), "method must be 'segment' or 'stepwise'"
+        resuming = (
+            any(v != 0 for v in kwargs_dict['idx_lastchange_dict'].values())
+            or any(v is not None for v in kwargs_dict['cont_up_time_dict'].values())
+            or any(v is not None for v in kwargs_dict['cont_down_time_dict'].values())
+        )
+        if method == "segment" and not resuming:
+            return self._simulate_segments(kwargs_dict['initial_state_dict'])
         return self._simulate(**kwargs_dict)

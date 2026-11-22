@@ -78,32 +78,19 @@ def find_contiguous_up_and_down_segments(bit_ts):
     cont_down_segments : list
         A list of lists where each sublist contains the start and end indices of a contiguous DOWN segment.
     """
-    cont_up_segments = []
-    cont_down_segments = []
+    # Anything that is not _UP (including _UNDEF) counts as DOWN
+    is_up = np.asarray(bit_ts) == _UP
+    if len(is_up) == 0:
+        return [], []
 
-    _idx = 0 # A flag
-    was_up = True
+    change_idxs = np.flatnonzero(is_up[1:] != is_up[:-1]) + 1
+    starts = np.r_[0, change_idxs]
+    ends = np.r_[change_idxs - 1, len(is_up) - 1]
+    segments = np.stack([starts, ends], axis=1).tolist()
+    seg_is_up = is_up[starts]
 
-    # Loop over the simulation output one-by-one
-    for idx in range(len(bit_ts)):
-        if bit_ts[idx] == _UP:
-            if not was_up:
-                # The detector was DOWN in the previous time step
-                cont_down_segments.append([_idx, idx-1])
-                _idx = idx # Move the flag to the current index
-                was_up = True
-        else:
-            if was_up:
-                # The detector was UP in the previous time step
-                cont_up_segments.append([_idx, idx-1])
-                _idx = idx # Move the flag to the current index
-                was_up = False
-
-    # Append the last segment
-    if was_up:
-        cont_up_segments.append([_idx, len(bit_ts)-1])
-    else:
-        cont_down_segments.append([_idx, len(bit_ts)-1])
+    cont_up_segments = [seg for seg, up in zip(segments, seg_is_up) if up]
+    cont_down_segments = [seg for seg, up in zip(segments, seg_is_up) if not up]
 
     return cont_up_segments, cont_down_segments
 
@@ -155,18 +142,18 @@ def convert_start_end_indices_to_duration(start_idx, end_idx, dt):
     Parameters
     ----------
     start_idx : int
-        The start index.
+        The start index (inclusive).
     end_idx : int
-        The end index.
+        The end index (inclusive), as returned by find_contiguous_up_and_down_segments.
     dt : float
         The time step.
-    
+
     Returns
     -------
     output : float
-        The duration.
+        The duration. A segment occupying a single time step lasts dt.
     """
-    return (end_idx-start_idx)*dt
+    return (end_idx-start_idx+1)*dt
 
 def calculate_duty_factor(bit_ts):
     """
@@ -197,7 +184,8 @@ def convert_state_bit_timeseries_to_duty_cycle_timeseries(bit_ts):
         A time series of duty factors, where the duty factor at each time step is calculated from
         the time series of UP and DOWN states up to that time step.
     """
-    return [calculate_duty_factor(bit_ts[:i+1]) for i in range(len(bit_ts))]
+    bit_ts = np.asarray(bit_ts)
+    return np.cumsum(bit_ts == _UP) / np.arange(1, len(bit_ts) + 1)
 
 def convert_duty_cycle_timeseries_to_state_bit_timeseries(duty_cycle_ts):
     """
@@ -212,21 +200,71 @@ def convert_duty_cycle_timeseries_to_state_bit_timeseries(duty_cycle_ts):
     Returns
     -------
     state_bit_ts : array_like
-        A time series of 'bits' of UP and DOWN as an array, where the state
-        at each time step is determined by whether the duty factor at that time step is greater than
-        or equal to the duty factor at the previous time step (UP) or not (DOWN).
+        A time series of 'bits' of UP and DOWN as an array. The cumulative number of
+        UP steps up to step i is duty_cycle_ts[i]*(i+1), so the state at step i is UP
+        exactly when that count increases.
     """
-    state_bit_ts = np.ones_like(duty_cycle_ts)*_DOWN
-    # For the first time step, it is UP when the duty cycle is 1, and DOWN otherwise
-    state_bit_ts[0] = _UP if duty_cycle_ts[0] == 1 else _DOWN
-    # For the subsequent time steps, it is UP when the duty cycle is greater than or equal to
-    # the previous time step, and DOWN otherwise
-    for i in range(1, len(duty_cycle_ts)):
-        state_bit_ts[i] = _UP if duty_cycle_ts[i] >= duty_cycle_ts[i-1] else _DOWN
-
-    return state_bit_ts
+    duty_cycle_ts = np.asarray(duty_cycle_ts, dtype=float)
+    cumulative_up = np.rint(duty_cycle_ts * np.arange(1, len(duty_cycle_ts) + 1)).astype(int)
+    increments = np.diff(cumulative_up, prepend=0)
+    return np.where(increments == 1, _UP, _DOWN)
 
 # Define aliases for the above functions, so that duty factor and duty cycle can be used interchangeably
 calculate_duty_cycle = calculate_duty_factor
 convert_state_bit_timeseries_to_duty_factor_timeseries = convert_state_bit_timeseries_to_duty_cycle_timeseries
 convert_duty_factor_timeseries_to_state_bit_timeseries = convert_duty_cycle_timeseries_to_state_bit_timeseries
+
+# GPS (start, end) of the observing runs covered by the timeline files in data/,
+# taken from the GWOSC timeline queries listed in data/README.md
+OBSERVING_RUN_SPANS = {
+    "o1": (1126051217, 1126051217 + 11203200),
+    "o2": (1164556817, 1164556817 + 23176801),
+    "o3a": (1238166018, 1238166018 + 15811200),
+    "o3b": (1256655618, 1256655618 + 12708000),
+    "o3gk": (1270281618, 1270281618 + 1180800),
+    "o4a": (1368195220, 1368195220 + 21260798),
+}
+
+def available_timelines():
+    """
+    List the (observing run, detector) pairs with a timeline file in data/.
+
+    Returns
+    -------
+    pairs : list of tuple of str
+        E.g. [("o1", "H1"), ("o1", "L1"), ...].
+    """
+    data_dir = pathlib.Path(__file__).resolve().parent / "data"
+    pairs = []
+    for path in sorted(data_dir.glob("*_times.dat")):
+        run, detector, _ = path.name.split("_")
+        pairs.append((run, detector))
+    return pairs
+
+def load_timeline(run, detector):
+    """
+    Load the GWOSC science-data segments of one detector in one observing run.
+
+    Parameters
+    ----------
+    run : str
+        Observing run, e.g. "o3a" (case-insensitive).
+    detector : str
+        Detector name, e.g. "H1".
+
+    Returns
+    -------
+    starts, ends : np.ndarray
+        GPS start and end times of the UP segments, i.e. each segment covers [start, end).
+    run_start, run_end : int
+        GPS start and end of the observing run.
+    """
+    run = run.lower()
+    path = os.path.join(pathlib.Path(__file__).resolve().parent, "data", f"{run}_{detector}_times.dat")
+    table = np.loadtxt(path, ndmin=2)
+    starts, ends = table[:, 0], table[:, 1]
+    run_start, run_end = OBSERVING_RUN_SPANS[run]
+    assert np.all(ends > starts), "segments must have positive duration"
+    assert np.all(starts[1:] >= ends[:-1]), "segments must be sorted and non-overlapping"
+    assert starts[0] >= run_start and ends[-1] <= run_end, "segments must lie within the observing run"
+    return starts, ends, run_start, run_end

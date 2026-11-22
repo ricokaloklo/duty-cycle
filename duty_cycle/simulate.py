@@ -12,32 +12,63 @@ class Simulator:
     truncate_output: bool = True
     default_initial_state: int = _UP
 
-    def __init__(self, nmax, random_seed=None, truncate_output=None):
+    def __init__(self, nmax, random_seed=None, truncate_output=None, duration=1.0):
         """
         Parameters
         ----------
         nmax : int
             The maximum number of time steps to simulate.
-        random_seed : int or None, optional
-            The random seed to use for the simulation. If None, no seed is set.
+        random_seed : int, np.random.Generator or None, optional
+            Seed (or generator) for this simulator's random number generator.
+            If None, the generator is seeded from fresh OS entropy.
         truncate_output : bool, optional
             Whether to truncate the output to the last UP/DOWN state change.
+        duration : float, optional
+            The total duration covered by the nmax time steps, in whatever time unit the
+            parameters are expressed in. By default 1.0, i.e. parameters are in units of
+            the total duration T and dt = 1/nmax.
         """
         assert type(nmax) is int and nmax > 0, "nmax must be a positive integer"
+        assert duration > 0, "duration must be positive"
         self.nmax = nmax
-        self.dt = 1.0/nmax # Such that the duration is always 1.0, regardless of nmax
+        self.dt = duration/nmax
         self.params = None
         if truncate_output is not None:
             # Override truncate_output only if provided
             self.truncate_output = truncate_output
 
-        # Set the random seed
-        if random_seed is not None:
-            np.random.seed(random_seed)
+        self.set_rng(random_seed)
 
     @property
     def duration(self):
         return self.dt * self.nmax
+
+    @property
+    def rng(self):
+        # Objects pickled before the generator was introduced do not have _rng
+        if getattr(self, "_rng", None) is None:
+            self._rng = np.random.default_rng()
+        return self._rng
+
+    @rng.setter
+    def rng(self, value):
+        self._rng = value
+
+    def set_rng(self, seed_or_rng=None):
+        """
+        Set the random number generator.
+
+        Use this in every worker process when simulating in parallel: a forked worker
+        otherwise inherits an exact copy of the parent's generator state.
+
+        Parameters
+        ----------
+        seed_or_rng : int, np.random.SeedSequence, np.random.Generator or None
+        """
+        if isinstance(seed_or_rng, np.random.Generator):
+            self.rng = seed_or_rng
+        else:
+            self.rng = np.random.default_rng(seed_or_rng)
 
     def unpack_params(self, simulation_params, use_torch=True):
         """
@@ -115,6 +146,33 @@ class Simulator:
         return cont_up_times, cont_down_times
 
 class IndependentUpDownSegments(Simulator):
+    """
+    Alternating UP/DOWN segments whose lengths are drawn independently.
+
+    Subclasses define the per-step transition probabilities (transition_prob_utd and
+    transition_prob_dtu, used by the step-wise simulation) and, equivalently, the
+    distribution of segment lengths in steps (sample_segment_lengths, used by the
+    much faster segment-wise simulation). A segment started at step i has length L
+    when the state first changes at step i+L.
+    """
+    def sample_segment_lengths(self, state, size):
+        """
+        Draw lengths, in number of time steps, of segments in the given state.
+
+        Parameters
+        ----------
+        state : int
+            _UP or _DOWN.
+        size : int
+            Number of lengths to draw.
+
+        Returns
+        -------
+        lengths : np.ndarray of int
+            Lengths, all >= 1.
+        """
+        raise NotImplementedError
+
     def _simulate_step(
         self,
         output,
@@ -126,12 +184,12 @@ class IndependentUpDownSegments(Simulator):
     ):
         _state = _UNDEF
         # Draw a random number ~U(0,1)
-        u = np.random.rand()
+        u = self.rng.random()
         if output[idx-1] == _UP:
             # In the previous time step, the detector was UP
 
             # Compute p_cont_up
-            # NOTE Here idx_lastchange means the first index where the detector was UP
+            # NOTE idx_lastchange is the first index of the current segment
             if cont_up_time < 0:
                 p_cont_up = 0
             else:
@@ -142,14 +200,13 @@ class IndependentUpDownSegments(Simulator):
             else:
                 # In this time step, the detector is no longer UP
                 _state = _DOWN
-                idx_lastchange = idx # This is the LAST index that the detector was UP
-                # Make a draw from the normal distribution
+                idx_lastchange = idx # This is the first index that the detector is DOWN
                 cont_down_time = self.realize_cont_down_timescale()
         else:
             # In the previous time step, the detector is DOWN
 
             # Compute p_cont_down
-            # NOTE Here idx_lastchange means the last index where the detector was UP
+            # NOTE idx_lastchange is the first index of the current segment
             if cont_down_time < 0:
                 p_cont_down = 0
             else:
@@ -161,10 +218,18 @@ class IndependentUpDownSegments(Simulator):
                 # In this time step, the detector is no longer DOWN
                 _state = _UP
                 idx_lastchange = idx
-                # Make a draw from the normal distribution
                 cont_up_time = self.realize_cont_up_timescale()
 
         return _state, idx_lastchange, cont_up_time, cont_down_time
+
+    def _truncate(self, output):
+        if self.truncate_output:
+            # Truncate the output to the last UP/DN state change
+            last_change_idx = np.where(np.diff(output) != 0)[0]
+            if len(last_change_idx) > 0:
+                last_change_idx = last_change_idx[-1] + 1
+                output = output[:last_change_idx]
+        return output
 
     def _simulate(
             self,
@@ -174,19 +239,22 @@ class IndependentUpDownSegments(Simulator):
             cont_down_time=None
         ):
         """
-        Simulate the up and down segments of the duty cycle.
+        Simulate the up and down segments of the duty cycle step by step.
+
+        This is the reference implementation; _simulate_segments draws from the same
+        distribution much faster.
 
         Parameters
         ----------
         initial_state : int, optional
             The initial state of the detector. Either _UP or _DOWN.
         idx_lastchange : int, optional
-            The index of the last time the detector was up.
+            The first index of the segment the detector is in at index 0 (0 or negative).
         cont_up_time : float or None, optional
             The contiguous up time to use. If None, a new contiguous up time is drawn.
         cont_down_time : float or None, optional
             The contiguous down time to use. If None, a new contiguous down time is drawn.
-        
+
         Returns
         -------
         output : array-like
@@ -198,7 +266,6 @@ class IndependentUpDownSegments(Simulator):
         output = np.ones(self.nmax, dtype=int)*_UNDEF
         output[0] = initial_state
 
-        # Make a draw from the normal distribution if needed
         if initial_state == _UP:
             if cont_up_time is None:
                 cont_up_time = self.realize_cont_up_timescale()
@@ -221,14 +288,75 @@ class IndependentUpDownSegments(Simulator):
                 cont_down_time,
             )
 
-        if self.truncate_output:
-            # Truncate the output to the last UP/DN state change
-            last_change_idx = np.where(np.diff(output) != 0)[0]
-            if len(last_change_idx) > 0:
-                last_change_idx = last_change_idx[-1] + 1
-                output = output[:last_change_idx]
+        return self._truncate(output)
 
-        return output
+    def simulate_segment_lengths(self, initial_state, nsteps):
+        """
+        Draw alternating segments until they cover nsteps time steps.
+
+        Parameters
+        ----------
+        initial_state : int
+            State of the first segment, which starts fresh at step 0.
+        nsteps : int
+            Number of time steps to cover.
+
+        Returns
+        -------
+        states : np.ndarray of int
+            State of each segment.
+        lengths : np.ndarray of int
+            Length of each segment in steps; the last one is cut so that sum(lengths) == nsteps.
+        """
+        other_state = _DOWN if initial_state == _UP else _UP
+        first, second = [], []
+        total = 0
+        npair = 8
+        while total < nsteps:
+            # Extend (never redraw) so that the result is not conditioned on the batch size
+            a = self.sample_segment_lengths(initial_state, npair)
+            b = self.sample_segment_lengths(other_state, npair)
+            first.append(a)
+            second.append(b)
+            total += a.sum() + b.sum()
+            npair *= 2
+        first = np.concatenate(first)
+        second = np.concatenate(second)
+        lengths = np.empty(2*len(first), dtype=np.int64)
+        lengths[0::2] = first
+        lengths[1::2] = second
+        states = np.empty(len(lengths), dtype=int)
+        states[0::2] = initial_state
+        states[1::2] = other_state
+
+        ends = np.cumsum(lengths)
+        nseg = np.searchsorted(ends, nsteps) + 1  # Number of segments needed to reach nsteps
+        lengths = lengths[:nseg]
+        states = states[:nseg]
+        lengths[-1] -= ends[nseg-1] - nsteps
+        return states, lengths
+
+    def _simulate_segments(self, initial_state=None):
+        """Simulate the duty cycle by drawing whole segments. See _simulate for the step-wise version."""
+        if initial_state is None:
+            initial_state = self.default_initial_state
+        if initial_state not in (_UP, _DOWN):
+            raise ValueError("initial_state must be either _UP or _DOWN")
+        states, lengths = self.simulate_segment_lengths(initial_state, self.nmax)
+        output = np.repeat(states, lengths)
+        return self._truncate(output)
+
+    def _dispatch_simulation(self, method, initial_state, idx_lastchange, cont_up_time, cont_down_time):
+        assert method in ("segment", "stepwise"), "method must be 'segment' or 'stepwise'"
+        resuming = idx_lastchange != 0 or cont_up_time is not None or cont_down_time is not None
+        if method == "segment" and not resuming:
+            return self._simulate_segments(initial_state=initial_state)
+        return self._simulate(
+            initial_state=initial_state,
+            idx_lastchange=idx_lastchange,
+            cont_up_time=cont_up_time,
+            cont_down_time=cont_down_time,
+        )
 
 class MemorylessMarkovChain(IndependentUpDownSegments):
     """
@@ -252,7 +380,7 @@ class MemorylessMarkovChain(IndependentUpDownSegments):
     # Define the functions needed for the simulation specifically for this model
     def realize_cont_up_timescale(self):
         return np.nan # Not used in this model
-    
+
     def realize_cont_down_timescale(self):
         return np.nan # Not used in this model
 
@@ -262,17 +390,22 @@ class MemorylessMarkovChain(IndependentUpDownSegments):
     def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
         return self.params["p_dtu"]
 
-    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None):
+    def sample_segment_lengths(self, state, size):
+        # Constant per-step hazard p => geometric lengths on {1, 2, ...}
+        if state == _UP:
+            p = self.transition_prob_utd(None, None, self.dt, None)
+        else:
+            p = self.transition_prob_dtu(None, None, self.dt, None)
+        if p <= 0:
+            return np.full(size, self.nmax + 1, dtype=np.int64)
+        return self.rng.geometric(min(p, 1.0), size=size).astype(np.int64)
+
+    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
         if initial_state is None:
             initial_state = self.default_initial_state
         self.params = self.unpack_params(simulation_params, use_torch=True)
 
-        return self._simulate(
-            initial_state=initial_state,
-            idx_lastchange=idx_lastchange,
-            cont_up_time=cont_up_time,
-            cont_down_time=cont_down_time,
-        )
+        return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)
 
 class WeibullVLMC(IndependentUpDownSegments):
     """
@@ -289,6 +422,10 @@ class WeibullVLMC(IndependentUpDownSegments):
     The transitions depend on the time since the last state change, with probabilities defined by the discrete Weibull distribution.
     When shape=1, the distribution reduces to the exponential distribution, corresponding to a memoryless process.
 
+    Segment lengths L (in steps) satisfy P(L > m) = S(m*dt), where
+    S(t) = exp(-((t - t_dead)_+ / scale)^shape) is the survival function of a Weibull
+    distribution shifted by the dead time. Equivalently L = max(1, ceil(X/dt)) with X
+    drawn from that shifted Weibull distribution.
     """
     param_names = [
         "scale_up",
@@ -332,7 +469,17 @@ class WeibullVLMC(IndependentUpDownSegments):
         b = max((n-1)*dt - t_dead, 0.0) / lam
         return 1 - np.exp(-a**k + b**k)
 
-    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None):
+    def sample_segment_lengths(self, state, size):
+        suffix = "up" if state == _UP else "down"
+        lam = self.params[f"scale_{suffix}"]
+        k = self.params[f"shape_{suffix}"]
+        t_dead = self.params[f"initial_deadtime_{suffix}"]
+        x = t_dead + lam * self.rng.standard_exponential(size) ** (1.0/k)
+        # Cap before casting so that astronomically long segments do not overflow
+        steps = np.ceil(np.minimum(x / self.dt, self.nmax + 1))
+        return np.maximum(steps, 1).astype(np.int64)
+
+    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
         if initial_state is None:
             initial_state = self.default_initial_state
         self.params = self.unpack_params(simulation_params, use_torch=True)
@@ -345,9 +492,4 @@ class WeibullVLMC(IndependentUpDownSegments):
         assert self.params["shape_down"] > 0, "shape_down must be positive"
         assert self.params["initial_deadtime_down"] >= 0, "initial_deadtime_down must be non-negative"
 
-        return self._simulate(
-            initial_state=initial_state,
-            idx_lastchange=idx_lastchange,
-            cont_up_time=cont_up_time,
-            cont_down_time=cont_down_time,
-        )
+        return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)
