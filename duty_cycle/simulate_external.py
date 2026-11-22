@@ -3,7 +3,7 @@ import pandas as pd
 from obspy.geodetics import gps2dist_azimuth
 
 from . import _UP, _DOWN, _UNDEF
-from .simulate import MemorylessMarkovChain, Simulator
+from .simulate import MemorylessMarkovChain, Simulator, WeibullVLMC
 from .utils import load_earthquake_catalog
 
 class LocalExternalDisturbance:
@@ -445,3 +445,69 @@ class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDi
             hold = max(int(np.round(self.rng.choice(self.shared_outage_durations) / self.dt)), 1)
             return {name: (delay, hold, _UP) for name, delay in delays.items()}
         return delays
+
+
+
+class WeibullCondition(WeibullVLMC):
+    """
+    A slow condition process shared by several detectors (e.g. a site, or a whole network).
+
+    The condition alternates between GOOD chunks (the UP state of this process) and BAD chunks
+    (its DOWN state), whose durations follow shifted Weibull distributions exactly as in
+    WeibullVLMC (scale_up/shape_up for GOOD, scale_down/shape_down for BAD), on a slow
+    timescale (days to weeks). While it is BAD, the UP durations of the detectors it covers
+    are multiplied by up_factor_bad (< 1: shorter locks) and their DOWN durations by
+    down_factor_bad (> 1: longer relocks), relative to GOOD.
+
+    The factors are normalised per detector so that its long-run lock-loss rate and duty
+    factor are those of its own model: with mean UP and DOWN durations mu_u and mu_d and a
+    fraction pi_r of the time in regime r, the UP and DOWN durations are scaled by
+    c_u g_r and c_d h_r (g, h = 1 in GOOD, up_factor_bad, down_factor_bad in BAD), with c_u, c_d
+    such that sum_r pi_r / (c_u g_r mu_u + c_d h_r mu_d) = 1 / (mu_u + mu_d) and
+    sum_r pi_r c_u g_r mu_u / (c_u g_r mu_u + c_d h_r mu_d) = mu_u / (mu_u + mu_d). This treats the
+    chunks as long compared with single segments. The condition then changes when the
+    downtime happens (clustered in bad stretches, shared by the covered detectors) rather
+    than how much there is. Only the segment-wise network simulation supports it.
+    """
+    param_names = WeibullVLMC.param_names + ["up_factor_bad", "down_factor_bad"]
+    param_labels = [
+        r"$\lambda_{\rm good}$", r"$k_{\rm good}$", r"$t_{\rm dead,good}$",
+        r"$\lambda_{\rm bad}$", r"$k_{\rm bad}$", r"$t_{\rm dead,bad}$",
+        r"$r_{\rm up}$", r"$r_{\rm down}$",
+    ]
+    truncate_output = False
+
+    def fraction_bad(self):
+        good = self.duration_distribution(_UP).mean()
+        bad = self.duration_distribution(_DOWN).mean()
+        return bad / (good + bad)
+
+    def duration_factors(self, mean_up, mean_down):
+        """
+        Duration multipliers for a detector with the given mean UP and DOWN durations.
+
+        Returns
+        -------
+        factors : dict
+            {"up": (factor in GOOD, factor in BAD), "down": (factor in GOOD, factor in BAD)}.
+        """
+        from scipy.optimize import fsolve
+        pi = np.array([1.0 - self.fraction_bad(), self.fraction_bad()])
+        g = np.array([1.0, self.params["up_factor_bad"]])
+        h = np.array([1.0, self.params["down_factor_bad"]])
+        assert np.all(g > 0) and np.all(h > 0), "duration factors must be positive"
+        rate, duty = 1.0 / (mean_up + mean_down), mean_up / (mean_up + mean_down)
+
+        def equations(log_c):
+            cu, cd = np.exp(log_c)
+            cycle = cu * g * mean_up + cd * h * mean_down
+            return [np.log(np.sum(pi / cycle) / rate), np.sum(pi * cu * g * mean_up / cycle) - duty]
+
+        cu, cd = np.exp(fsolve(equations, [0.0, 0.0], xtol=1e-10))
+        return {"up": (cu, cu * g[1]), "down": (cd, cd * h[1])}
+
+    def simulate_condition(self):
+        """GOOD (_UP) / BAD (_DOWN) state per step, starting in the stationary mix."""
+        initial = _DOWN if self.rng.random() < self.fraction_bad() else _UP
+        states, lengths = self.simulate_segment_lengths(initial, self.nmax)
+        return np.repeat(states, lengths)

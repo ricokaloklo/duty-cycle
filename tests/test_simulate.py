@@ -247,3 +247,48 @@ def test_site_shared_maintenance():
     iv = m.forced_intervals(["E1", "E2"])
     assert iv["E1"] == iv["E2"] and len(iv["E1"]) == 4
     assert all(state == _DOWN for _, _, state in iv["E1"])
+
+
+def _condition_network(seed, with_condition):
+    import functools
+    from duty_cycle.simulate_external import WeibullCondition
+    net = IndependentUpDownSegmentsNetworkSimulator(nmax=400 * 288, duration=400.0, truncate_output=False, random_seed=seed)
+    net.initialize_network(components={"A": WeibullVLMC, "B": WeibullVLMC},
+                           components_coords={"A": (0.0, 0.0), "B": (0.0, 0.0)})
+    if with_condition:
+        net.initialize_disturbances({"cond": WeibullCondition}, {"cond": ["A", "B"]})
+    # Locks ~0.3 days, relocks ~0.05 days; GOOD chunks ~20 days, BAD ~5 days
+    params = [0.3, 1.0, 0.0, 0.05, 1.0, 0.0] * 2
+    if with_condition:
+        params += [20.0, 1.5, 0.0, 5.0, 1.5, 0.0, 0.25, 3.0]
+    return net, params
+
+
+def test_condition_preserves_rates_and_correlates_detectors():
+    rates, corr = {}, {}
+    for with_condition in (False, True):
+        net, params = _condition_network(24, with_condition)
+        losses, cs = [], []
+        for _ in range(4):
+            out = net.simulate_duty_cycle(params)
+            losses.append(np.sum(np.diff(out["A"]) == -1) / 400.0)
+            wa = out["A"][: 57 * 7 * 288].reshape(57, -1).mean(1)
+            wb = out["B"][: 57 * 7 * 288].reshape(57, -1).mean(1)
+            cs.append(np.corrcoef(wa, wb)[0, 1])
+        rates[with_condition], corr[with_condition] = np.mean(losses), np.mean(cs)
+    # Same long-run lock-loss rate (within 10%), but correlated weekly duty factors
+    assert abs(rates[True] / rates[False] - 1) < 0.1, rates
+    assert corr[False] < 0.2 and corr[True] > 0.5, corr
+
+
+def test_condition_fraction_bad():
+    from duty_cycle.simulate_external import WeibullCondition
+    c = WeibullCondition(nmax=200_000, duration=20_000.0, random_seed=25)
+    c.params = dict(zip(c.param_names, [20.0, 1.5, 0.0, 5.0, 1.5, 0.0, 0.25, 3.0]))
+    series = c.simulate_condition()
+    assert abs(np.mean(series == _DOWN) - c.fraction_bad()) < 0.03
+    f = c.duration_factors(0.3, 0.05)
+    pi = np.array([1 - c.fraction_bad(), c.fraction_bad()])
+    up, down = np.array(f["up"]) * 0.3, np.array(f["down"]) * 0.05
+    assert np.isclose(np.sum(pi / (up + down)), 1 / 0.35)
+    assert np.isclose(np.sum(pi * up / (up + down)), 0.3 / 0.35)

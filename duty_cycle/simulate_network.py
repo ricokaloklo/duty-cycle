@@ -2,7 +2,7 @@ import numpy as np
 
 from . import _UP, _DOWN, _UNDEF
 from .simulate import Simulator
-from .simulate_external import GlobalExternalDisturbance, ScheduledDowntime
+from .simulate_external import GlobalExternalDisturbance, ScheduledDowntime, WeibullCondition
 
 class NetworkSimulator(Simulator):
     sep_char: str = '^'
@@ -298,7 +298,8 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                     forced[name].extend(event_idxs.tolist())
         return {name: np.unique(np.asarray(steps, dtype=np.int64)) for name, steps in forced.items()}
 
-    def _simulate_component_with_forcing(self, component, initial_state, forced_steps, forced_intervals=()):
+    def _simulate_component_with_forcing(self, component, initial_state, forced_steps, forced_intervals=(),
+                                         duration_scales=None):
         """
         Draw the segments of one component, subject to external forcing.
 
@@ -308,10 +309,13 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         planned break) holds the component DOWN over [start, end) and then starts a fresh
         segment in restart_state. Forced steps inside a forced interval have no effect, and
         an interval starting during another one and ending later extends it.
+
+        duration_scales, if given, is {"up": array, "down": array} of per-step multipliers
+        (from condition processes) applied to segments starting at that step.
         """
         events = [(int(f), int(f), _DOWN) for f in forced_steps]
         events += [(int(a), int(b), int(state)) for a, b, state in forced_intervals]
-        if len(events) == 0:
+        if len(events) == 0 and duration_scales is None:
             states, lengths = component.simulate_segment_lengths(initial_state, self.nmax)
             return np.repeat(states, lengths)
         events.sort()
@@ -319,7 +323,11 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         output = np.empty(self.nmax, dtype=int)
         t, state, j = 0, initial_state, 0
         while t < self.nmax:
-            end = t + int(component.sample_segment_lengths(state, 1)[0])
+            if duration_scales is None:
+                end = t + int(component.sample_segment_lengths(state, 1)[0])
+            else:
+                scale = duration_scales["up" if state == _UP else "down"][t]
+                end = t + int(component.sample_segment_lengths_scaled(state, 1, scale)[0])
             # Events already in the past (e.g. inside a forced interval) have no effect
             while j < len(events) and events[j][0] < t:
                 j += 1
@@ -343,7 +351,21 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         """Event-driven equivalent of _simulate: draws whole segments instead of single steps."""
         output = {}
         intervals = {name: [] for name in self.components}
+        scales = {}
         for name, disturbance in self.disturbances.items():
+            if isinstance(disturbance, WeibullCondition):
+                series = disturbance.simulate_condition()
+                output[name] = series
+                for component_name in self.disturbed_components.get(name, []):
+                    component = self.components[component_name]
+                    factors = disturbance.duration_factors(
+                        component.duration_distribution(_UP).mean(), component.duration_distribution(_DOWN).mean()
+                    )
+                    sc = scales.setdefault(component_name, {"up": np.ones(self.nmax), "down": np.ones(self.nmax)})
+                    for state in ("up", "down"):
+                        good, bad = factors[state]
+                        sc[state] *= np.where(series == _UP, good, bad)
+                continue
             if isinstance(disturbance, ScheduledDowntime):
                 series = np.full(self.nmax, _DOWN)
                 for component_name, windows in disturbance.forced_intervals(self.disturbed_components.get(name, [])).items():
@@ -360,7 +382,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
 
         forced = self._forced_down_steps(
             {name: series for name, series in output.items()
-             if not isinstance(self.disturbances[name], ScheduledDowntime)}
+             if not isinstance(self.disturbances[name], (ScheduledDowntime, WeibullCondition))}
         )
 
         for name, component in self.components.items():
@@ -370,7 +392,8 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             if initial_state not in (_UP, _DOWN):
                 raise ValueError(f"initial state must be either _UP or _DOWN for {name}")
             output[name] = self._simulate_component_with_forcing(
-                component, initial_state, forced[name], intervals[name] + self._event_intervals[name]
+                component, initial_state, forced[name], intervals[name] + self._event_intervals[name],
+                duration_scales=scales.get(name),
             )
 
         # Keep the same key order as the step-wise simulation
@@ -435,6 +458,6 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         )
         if method == "segment" and not resuming:
             return self._simulate_segments(kwargs_dict['initial_state_dict'])
-        if any(isinstance(d, ScheduledDowntime) for d in self.disturbances.values()):
-            raise NotImplementedError("Scheduled downtime is only supported by the segment-wise simulation")
+        if any(isinstance(d, (ScheduledDowntime, WeibullCondition)) for d in self.disturbances.values()):
+            raise NotImplementedError("Scheduled downtime and condition processes are only supported by the segment-wise simulation")
         return self._simulate(**kwargs_dict)

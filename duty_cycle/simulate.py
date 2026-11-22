@@ -238,6 +238,20 @@ class IndependentUpDownSegments(Simulator):
 
         return _state, idx_lastchange, cont_up_time, cont_down_time
 
+    def sample_segment_lengths_scaled(self, state, size, scale):
+        """
+        Draw segment lengths whose durations are multiplied by scale (e.g. by a condition process).
+
+        Models with a continuous duration distribution scale the durations before discretising;
+        others scale the lengths in steps.
+        """
+        if scale == 1.0:
+            return self.sample_segment_lengths(state, size)
+        if hasattr(self, "sample_durations"):
+            return _durations_to_lengths(self.sample_durations(state, size) * scale, self.dt, self.nmax)
+        lengths = self.sample_segment_lengths(state, size)
+        return np.maximum(np.round(lengths * scale), 1).astype(np.int64)
+
     def _truncate(self, output):
         if self.truncate_output:
             # Truncate the output to the last UP/DN state change
@@ -495,8 +509,11 @@ class WeibullVLMC(IndependentUpDownSegments):
             self.params[f"initial_deadtime_{suffix}"],
         )
 
+    def sample_durations(self, state, size):
+        return self.duration_distribution(state).sample(size, self.rng)
+
     def sample_segment_lengths(self, state, size):
-        return _durations_to_lengths(self.duration_distribution(state).sample(size, self.rng), self.dt, self.nmax)
+        return _durations_to_lengths(self.sample_durations(state, size), self.dt, self.nmax)
 
     def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
         if initial_state is None:
