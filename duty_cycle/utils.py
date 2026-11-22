@@ -214,15 +214,16 @@ calculate_duty_cycle = calculate_duty_factor
 convert_state_bit_timeseries_to_duty_factor_timeseries = convert_state_bit_timeseries_to_duty_cycle_timeseries
 convert_duty_factor_timeseries_to_state_bit_timeseries = convert_duty_cycle_timeseries_to_state_bit_timeseries
 
-# GPS (start, end) of the observing runs covered by the timeline files in data/,
-# taken from the GWOSC timeline queries listed in data/README.md
+# GPS (start, end) of the observing runs covered by the timeline files in data/, from the
+# GWOSC run pages. The O4a timeline file also holds a few pre-run segments from 2023-05-15
+# (released for SN2023ixf and GW230518); the run itself started on 2023-05-24 15:00 UTC.
 OBSERVING_RUN_SPANS = {
     "o1": (1126051217, 1126051217 + 11203200),
     "o2": (1164556817, 1164556817 + 23176801),
     "o3a": (1238166018, 1238166018 + 15811200),
     "o3b": (1256655618, 1256655618 + 12708000),
     "o3gk": (1270281618, 1270281618 + 1180800),
-    "o4a": (1368195220, 1368195220 + 21260798),
+    "o4a": (1368975618, 1389456018),
 }
 
 def available_timelines():
@@ -255,7 +256,8 @@ def load_timeline(run, detector):
     Returns
     -------
     starts, ends : np.ndarray
-        GPS start and end times of the UP segments, i.e. each segment covers [start, end).
+        GPS start and end times of the UP segments, i.e. each segment covers [start, end),
+        restricted to the observing run.
     run_start, run_end : int
         GPS start and end of the observing run.
     """
@@ -264,6 +266,9 @@ def load_timeline(run, detector):
     table = np.loadtxt(path, ndmin=2)
     starts, ends = table[:, 0], table[:, 1]
     run_start, run_end = OBSERVING_RUN_SPANS[run]
+    # Keep only the run itself, clipping segments that straddle its boundaries
+    inside = (ends > run_start) & (starts < run_end)
+    starts, ends = np.clip(starts[inside], run_start, run_end), np.clip(ends[inside], run_start, run_end)
     assert np.all(ends > starts), "segments must have positive duration"
     assert np.all(starts[1:] >= ends[:-1]), "segments must be sorted and non-overlapping"
     assert starts[0] >= run_start and ends[-1] <= run_end, "segments must lie within the observing run"
@@ -348,3 +353,22 @@ def convert_state_bit_timeseries_to_up_segments(bit_ts, dt, start_time=0.0):
         return np.empty((0, 2))
     idx = np.asarray(up_segments, dtype=float)
     return np.stack([start_time + idx[:, 0] * dt, start_time + (idx[:, 1] + 1) * dt], axis=1)
+
+
+def load_planned_breaks(run):
+    """
+    Planned breaks of an observing run (e.g. end-of-year breaks), from data/planned_breaks.json.
+
+    Parameters
+    ----------
+    run : str
+        Observing run, e.g. "o2".
+
+    Returns
+    -------
+    breaks : list of dict
+        Each with "label", "restart" ("up" or "down", the state when the break ends),
+        "detectors" (detector -> [start_gps, end_gps]) and "source". Empty if none are known.
+    """
+    path = os.path.join(pathlib.Path(__file__).resolve().parent, "data", "planned_breaks.json")
+    return json.load(open(path)).get(run.lower(), [])

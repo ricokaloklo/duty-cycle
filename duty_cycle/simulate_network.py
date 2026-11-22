@@ -2,7 +2,7 @@ import numpy as np
 
 from . import _UP, _DOWN, _UNDEF
 from .simulate import Simulator
-from .simulate_external import GlobalExternalDisturbance, ScheduledMaintenance
+from .simulate_external import GlobalExternalDisturbance, ScheduledDowntime
 
 class NetworkSimulator(Simulator):
     sep_char: str = '^'
@@ -296,12 +296,13 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
 
         A forced step (e.g. an earthquake) always begins a new DOWN segment, cutting short
         the current segment (and restarting the clock if it was already DOWN), as in the
-        step-wise simulation. A forced interval (start, end) (e.g. maintenance) holds the
-        component DOWN over [start, end) and then starts a fresh UP segment. Forced steps
-        falling inside a forced interval have no effect.
+        step-wise simulation. A forced interval (start, end, restart_state) (maintenance, a
+        planned break) holds the component DOWN over [start, end) and then starts a fresh
+        segment in restart_state. Forced steps inside a forced interval have no effect, and
+        an interval starting during another one and ending later extends it.
         """
         events = [(int(f), int(f), _DOWN) for f in forced_steps]
-        events += [(int(a), int(b), _UP) for a, b in forced_intervals]
+        events += [(int(a), int(b), int(state)) for a, b, state in forced_intervals]
         if len(events) == 0:
             states, lengths = component.simulate_segment_lengths(initial_state, self.nmax)
             return np.repeat(states, lengths)
@@ -311,10 +312,17 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         t, state, j = 0, initial_state, 0
         while t < self.nmax:
             end = t + int(component.sample_segment_lengths(state, 1)[0])
-            while j < len(events) and events[j][0] <= t:
+            # Events already in the past (e.g. inside a forced interval) have no effect
+            while j < len(events) and events[j][0] < t:
                 j += 1
             if j < len(events) and events[j][0] <= end:
                 f, hold_end, next_state = events[j]
+                while j + 1 < len(events) and events[j + 1][0] < hold_end:
+                    j += 1
+                    a2, b2, s2 = events[j]
+                    if b2 > a2 and b2 >= hold_end:
+                        hold_end, next_state = b2, s2
+                j += 1  # consumed
                 output[t:f] = state
                 output[f:min(hold_end, self.nmax)] = _DOWN
                 t, state = max(hold_end, f), next_state
@@ -328,11 +336,11 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         output = {}
         intervals = {name: [] for name in self.components}
         for name, disturbance in self.disturbances.items():
-            if isinstance(disturbance, ScheduledMaintenance):
+            if isinstance(disturbance, ScheduledDowntime):
                 series = np.full(self.nmax, _DOWN)
                 for component_name, windows in disturbance.forced_intervals(self.disturbed_components.get(name, [])).items():
                     intervals[component_name] += windows
-                    for a, b in windows:
+                    for a, b, _ in windows:
                         series[a:b] = _UP
                 output[name] = series
                 continue
@@ -344,7 +352,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
 
         forced = self._forced_down_steps(
             {name: series for name, series in output.items()
-             if not isinstance(self.disturbances[name], ScheduledMaintenance)}
+             if not isinstance(self.disturbances[name], ScheduledDowntime)}
         )
 
         for name, component in self.components.items():
@@ -417,6 +425,6 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         )
         if method == "segment" and not resuming:
             return self._simulate_segments(kwargs_dict['initial_state_dict'])
-        if any(isinstance(d, ScheduledMaintenance) for d in self.disturbances.values()):
-            raise NotImplementedError("ScheduledMaintenance is only supported by the segment-wise simulation")
+        if any(isinstance(d, ScheduledDowntime) for d in self.disturbances.values()):
+            raise NotImplementedError("Scheduled downtime is only supported by the segment-wise simulation")
         return self._simulate(**kwargs_dict)

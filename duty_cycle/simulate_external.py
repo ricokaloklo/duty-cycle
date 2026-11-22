@@ -220,7 +220,81 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         return delays
 
 
-class ScheduledMaintenance(Simulator):
+class ScheduledDowntime(Simulator):
+    """
+    Base class for downtime at known times (maintenance, planned breaks).
+
+    Subclasses implement forced_intervals(component_names), returning for each component a
+    list of (start_step, end_step, restart_state): the component is held DOWN over
+    [start_step, end_step) and then starts a fresh segment in restart_state. They need an
+    absolute start time: set start_gps (GPS time of step 0) and time_unit_seconds (the
+    length of one unit of the simulation duration, by default a day) before simulating.
+    """
+    param_names = []
+    param_labels = []
+    truncate_output = False
+    default_initial_state = _DOWN
+
+    def __init__(self, nmax, start_gps=None, time_unit_seconds=86400.0, **kwargs):
+        super().__init__(nmax, **kwargs)
+        self.start_gps = start_gps
+        self.time_unit_seconds = time_unit_seconds
+
+    def simulate_duty_cycle(self, simulation_params=()):
+        raise NotImplementedError(f"{type(self).__name__} only acts through a NetworkSimulator")
+
+    def _steps(self, gps_start, gps_end):
+        """Convert GPS start/end times to clipped (start_step, end_step), or None if outside."""
+        if self.start_gps is None:
+            raise ValueError(f"Set start_gps (GPS time of step 0) before simulating {type(self).__name__}")
+        step_seconds = self.dt * self.time_unit_seconds
+        a = int(np.floor((gps_start - self.start_gps) / step_seconds))
+        b = int(np.ceil((gps_end - self.start_gps) / step_seconds))
+        if b <= 0 or a >= self.nmax:
+            return None
+        return max(a, 0), min(b, self.nmax)
+
+    def forced_intervals(self, component_names):
+        raise NotImplementedError
+
+
+class PlannedBreaks(ScheduledDowntime):
+    """
+    Planned breaks: known intervals during which detectors are not observing.
+
+    Parameters
+    ----------
+    breaks : list of dict
+        Each break is either {"start_gps": ..., "end_gps": ..., "detectors": [names] or None
+        (all components), "restart": "down" or "up"} or, as in data/planned_breaks.json,
+        {"detectors": {name: [start_gps, end_gps], ...}, "restart": ...} with per-detector
+        times. "restart" is the state when the break ends: "down" (default) means the
+        detector still has to relock, "up" that the end time is when it was observing again.
+    """
+    def __init__(self, nmax, breaks=(), **kwargs):
+        super().__init__(nmax, **kwargs)
+        self.breaks = list(breaks)
+
+    def forced_intervals(self, component_names):
+        intervals = {name: [] for name in component_names}
+        for brk in self.breaks:
+            restart = {"up": _UP, "down": _DOWN}[brk.get("restart", "down")]
+            detectors = brk.get("detectors")
+            if isinstance(detectors, dict):
+                per_detector = {name: tuple(span) for name, span in detectors.items()}
+            else:
+                names = component_names if detectors is None else detectors
+                per_detector = {name: (brk["start_gps"], brk["end_gps"]) for name in names}
+            for name, (gps_start, gps_end) in per_detector.items():
+                if name not in intervals:
+                    continue
+                steps = self._steps(gps_start, gps_end)
+                if steps is not None:
+                    intervals[name].append((*steps, restart))
+        return intervals
+
+
+class ScheduledMaintenance(ScheduledDowntime):
     """
     Weekly scheduled downtime at fixed local times, e.g. the Tuesday maintenance at LIGO.
 
@@ -240,27 +314,17 @@ class ScheduledMaintenance(Simulator):
     the rare multi-day outages that start with a maintenance; and "skip_probability", the
     fraction of weeks without maintenance.
     """
-    param_names = []
-    param_labels = []
-    truncate_output = False
-    default_initial_state = _DOWN
-
     default_schedule = {
         "H1": dict(timezone="America/Los_Angeles", weekday=1, hour=7.75, lognormal_mu=2.106, lognormal_sigma=0.252),
         "L1": dict(timezone="America/Chicago", weekday=1, hour=9.0, lognormal_mu=1.903, lognormal_sigma=0.395),
         "V1": dict(timezone="Europe/Rome", weekday=1, hour=7.25, lognormal_mu=1.941, lognormal_sigma=0.468),
     }
 
-    def __init__(self, nmax, schedule=None, start_gps=None, time_unit_seconds=86400.0, **kwargs):
+    def __init__(self, nmax, schedule=None, **kwargs):
         super().__init__(nmax, **kwargs)
         self.schedule = dict(self.default_schedule)
         if schedule is not None:
             self.schedule.update(schedule)
-        self.start_gps = start_gps
-        self.time_unit_seconds = time_unit_seconds
-
-    def simulate_duty_cycle(self, simulation_params=()):
-        raise NotImplementedError("ScheduledMaintenance only acts through a NetworkSimulator")
 
     def forced_intervals(self, component_names):
         """
@@ -295,8 +359,9 @@ class ScheduledMaintenance(Simulator):
             starts_gps, lengths_s = starts_gps[~skip], lengths_s[~skip]
             start_steps = np.floor((starts_gps - self.start_gps) / step_seconds).astype(np.int64)
             end_steps = np.ceil((starts_gps + lengths_s - self.start_gps) / step_seconds).astype(np.int64)
+            # The measured outage lengths include relocking: the detector is UP when they end
             intervals[name] = [
-                (max(int(a), 0), min(int(b), self.nmax))
+                (max(int(a), 0), min(int(b), self.nmax), _UP)
                 for a, b in zip(start_steps, end_steps) if b > 0 and a < self.nmax
             ]
         return intervals

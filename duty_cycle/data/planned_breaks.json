@@ -1,0 +1,13 @@
+{
+ "o2": [
+  {"label": "end-of-year break", "restart": "up",
+   "detectors": {"H1": [1166482895, 1167534141], "L1": [1166482852, 1167536690]},
+   "source": "Inferred from the timelines: H1 and L1 stopped within a minute of each other at 23:00 UTC on 2016-12-22 and resumed on 2017-01-04."},
+  {"label": "May 2017 break", "restart": "up",
+   "detectors": {"H1": [1178290838, 1180982427], "L1": [1178290827, 1179814065]},
+   "source": "Inferred from the timelines: H1 and L1 stopped within 11 s of each other at 15:00 UTC on 2017-05-08; L1 resumed on 2017-05-26, H1 on 2017-06-08."},
+  {"label": "Virgo not yet observing", "restart": "up",
+   "detectors": {"V1": [1164556817, 1185616818]},
+   "source": "gwosc.org/O2: Virgo data began Aug 1st, 2017."}
+ ]
+}

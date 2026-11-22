@@ -53,3 +53,33 @@ def test_generator_future_detector_needs_site_info(fake_templates):
     )
     out = gen.sample(seed=2)
     assert "maintenance" in out and np.any(out["maintenance"] == _UP)
+
+
+def test_planned_breaks(fake_templates):
+    from duty_cycle import _DOWN
+    start = 1368975618
+    day = 86400
+    breaks = [
+        {"start_gps": start + 2 * day, "end_gps": start + 5 * day, "detectors": None, "restart": "down"},
+        {"detectors": {"H1": [start + 8 * day, start + 9 * day]}, "restart": "up"},
+    ]
+    gen = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=start, duration_days=12,
+                                    dt_seconds=60, planned_breaks=breaks, maintenance=False, earthquakes=False)
+    for seed in range(3):
+        out = gen.sample(seed=seed)
+        for name in ("H1", "L1"):
+            assert np.all(out[name][2 * 1440:5 * 1440] == _DOWN)
+            # restart "down": still DOWN right after the break
+            assert out[name][5 * 1440] == _DOWN
+        assert np.all(out["H1"][8 * 1440:9 * 1440] == _DOWN)
+        # restart "up": observing again right after
+        assert out["H1"][9 * 1440] == _UP
+
+
+def test_planned_breaks_for_past_run(fake_templates):
+    # The packaged O2 breaks, by run name; V1 is held DOWN until it joined on 2017-08-01
+    gen = generate.NetworkGenerator({"V1": "fake_X1"}, start_gps=1164556817, duration_days=250,
+                                    dt_seconds=600, planned_breaks="o2", maintenance=False, earthquakes=False)
+    out = gen.sample(seed=1)
+    joined = int((1185616818 - 1164556817) / 600)
+    assert np.all(out["V1"][:joined - 1] == 0) and np.mean(out["V1"][joined:]) > 0.5

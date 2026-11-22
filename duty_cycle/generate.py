@@ -35,10 +35,11 @@ from .simulate import WeibullMixtureVLMC
 from .simulate_external import (
     CommonCauseDisturbance,
     MagnitudeDependentTeleseismicActivity,
+    PlannedBreaks,
     ScheduledMaintenance,
 )
 from .simulate_network import IndependentUpDownSegmentsNetworkSimulator
-from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates
+from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates, load_planned_breaks
 
 FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
 # M>=5 events per day in the bundled 2025 USGS catalog
@@ -131,6 +132,11 @@ class NetworkGenerator:
         lengths_hours (observed outage lengths to resample) and skip_probability, for detectors
         without a default schedule; a detector mapped to None has no maintenance. A detector
         using its own template (e.g. "H1": "o4a_H1") resamples that run's observed outages.
+    planned_breaks : str, list of dict or None, optional
+        Planned breaks (detectors held DOWN over known intervals): the name of a past run
+        (e.g. "o2") for its known breaks, or a list of breaks as described in
+        simulate_external.PlannedBreaks, e.g.
+        [{"start_gps": ..., "end_gps": ..., "detectors": None, "restart": "down"}].
     use_empirical_tails : bool, optional
         Draw the rare longest outages from the template's observed ones (by default True);
         the fitted mixtures underestimate the multi-day outages that dominate week-to-week
@@ -154,6 +160,7 @@ class NetworkGenerator:
         maintenance_schedule=None,
         common_cause=None,
         use_empirical_tails=True,
+        planned_breaks=None,
     ):
         self.detectors = list(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}
@@ -213,6 +220,11 @@ class NetworkGenerator:
                 ScheduledMaintenance, schedule={d: schedule[d] for d in maintained}
             )
             disturbed["maintenance"] = maintained
+        if isinstance(planned_breaks, str):
+            planned_breaks = load_planned_breaks(planned_breaks)
+        if planned_breaks:
+            disturbances["planned_breaks"] = functools.partial(PlannedBreaks, breaks=planned_breaks)
+            disturbed["planned_breaks"] = self.detectors
         if common_cause:
             disturbances["common_cause"] = functools.partial(
                 CommonCauseDisturbance, hit_probability=common_cause["hit_probability"]
@@ -222,8 +234,9 @@ class NetworkGenerator:
         if earthquakes:
             # Durations are in days: 3.5 km/s surface waves
             net.disturbances["earthquakes"].wave_speed_km_per_dt = 3.5 * 86400
-        if "maintenance" in net.disturbances:
-            net.disturbances["maintenance"].start_gps = self.start_gps
+        for name in ("maintenance", "planned_breaks"):
+            if name in net.disturbances:
+                net.disturbances[name].start_gps = self.start_gps
         self.network = net
 
     def draw_parameters(self, rng):
