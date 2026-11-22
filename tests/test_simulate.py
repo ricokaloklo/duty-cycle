@@ -196,3 +196,54 @@ def test_mixture_empirical_tail():
     assert set(np.unique(x[x > 0.2])) == {0.5, 0.9}
     # UP has no tail: plain exponential with mean 0.1
     assert np.isclose(sim.sample_durations(_UP, 20000).mean(), 0.1, rtol=0.05)
+
+
+def test_earthquake_site_copula():
+    # Collocated detectors share each event's magnitude and distance, so even independent
+    # losses (rho = 0) coincide with probability E[p^2] over events; rho = 1 nests them
+    from duty_cycle.utils import great_circle_distance_km
+    results = {}
+    for rho in (0.0, 1.0):
+        eq = MagnitudeDependentTeleseismicActivity(
+            nmax=10, random_seed=21, sites={"E1": "EMR", "E2": "EMR"}, site_correlation=rho,
+            response={"E1": (0.0, 3.0, -5.0), "E2": (0.0, 3.0, -5.0)},
+        )
+        eq.wave_speed_km_per_dt = 3.5 * 86400
+        coords = {"E1": (50.7, 5.9), "E2": (50.7, 5.9)}
+        effects = [eq.event_effects(coords) for _ in range(4000)]
+        hits = np.array([[n in e for n in ("E1", "E2")] for e in effects])
+        results[rho] = (hits[:, 0].mean(), np.mean(hits.all(axis=1)))
+    cat = eq.earthquake_catalog
+    d = great_circle_distance_km(cat.latitude.to_numpy(), cat.longitude.to_numpy(), 50.7, 5.9)
+    p = eq.loss_probability(cat.mag.to_numpy(), d, "E1")
+    assert abs(results[0.0][1] - np.mean(p ** 2)) < 0.015
+    assert abs(results[1.0][1] - results[1.0][0]) < 1e-12  # nested: both whenever one
+    assert abs(results[0.0][0] - np.mean(p)) < 0.02
+
+
+def test_common_cause_shared_outage_relocks_together():
+    from duty_cycle.simulate_external import CommonCauseDisturbance
+    net = IndependentUpDownSegmentsNetworkSimulator(nmax=20 * 1440, duration=20.0, truncate_output=False, random_seed=22)
+    net.initialize_network(components={"H1": WeibullVLMC, "H2": WeibullVLMC},
+                           components_coords={"H1": detector_coordinates["H1"], "H2": detector_coordinates["H1"]})
+    import functools
+    net.initialize_disturbances(
+        disturbances={"site": functools.partial(CommonCauseDisturbance, hit_probability={"H1": 1.0, "H2": 1.0},
+                                                max_delay=0.0, shared_outage_probability=1.0,
+                                                shared_outage_durations=[0.1])},
+        disturbed_components={"site": ["H1", "H2"]},
+    )
+    out = net.simulate_duty_cycle([1e6, 1.0, 0.0, 0.01, 1.0, 0.0] * 2 + [2.0])
+    np.testing.assert_array_equal(out["H1"], out["H2"])
+    assert np.sum(np.diff(out["H1"]) == -1) > 10
+
+
+def test_site_shared_maintenance():
+    from duty_cycle.simulate_external import ScheduledMaintenance
+    entry = dict(timezone="Europe/Amsterdam", weekday=1, hour=8.0, lognormal_mu=1.8, lognormal_sigma=0.5,
+                 site="EMR", restart="down")
+    m = ScheduledMaintenance(nmax=28 * 1440, duration=28.0, schedule={"E1": entry, "E2": entry}, random_seed=23)
+    m.start_gps = 1420070418
+    iv = m.forced_intervals(["E1", "E2"])
+    assert iv["E1"] == iv["E2"] and len(iv["E1"]) == 4
+    assert all(state == _DOWN for _, _, state in iv["E1"])

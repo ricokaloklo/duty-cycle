@@ -157,6 +157,8 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                 time_delay_steps = self.disturbances[disturbance_name].event_effects(
                     {comp_name: (self.components_coords[comp_name]["latitude"], self.components_coords[comp_name]["longitude"]) for comp_name in component_names},
                 )
+                if any(isinstance(v, tuple) for v in time_delay_steps.values()):
+                    raise NotImplementedError("Shared outages are only supported by the segment-wise simulation")
                 for component_name in time_delay_steps:
                     # Check for index out-of-bounds error
                     if idx + time_delay_steps[component_name] < self.nmax:
@@ -268,6 +270,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             Component name -> sorted unique array of steps.
         """
         forced = {name: [] for name in self.components}
+        self._event_intervals = {name: [] for name in self.components}
         for disturbance_name, series in disturbance_outputs.items():
             component_names = self.disturbed_components.get(disturbance_name, [])
             if len(component_names) == 0:
@@ -281,10 +284,15 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                     for name in component_names
                 }
                 for idx in event_idxs:
-                    time_delay_steps = disturbance.event_effects(component_coords)
-                    for name in time_delay_steps:
-                        if idx + time_delay_steps[name] < self.nmax:
-                            forced[name].append(idx + time_delay_steps[name])
+                    effects = disturbance.event_effects(component_coords)
+                    for name, effect in effects.items():
+                        if isinstance(effect, tuple):
+                            # A shared outage: held DOWN, then restart
+                            delay, hold, restart = effect
+                            if idx + delay < self.nmax:
+                                self._event_intervals[name].append((idx + delay, idx + delay + hold, restart))
+                        elif idx + effect < self.nmax:
+                            forced[name].append(idx + effect)
             else:
                 for name in component_names:
                     forced[name].extend(event_idxs.tolist())
@@ -361,7 +369,9 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                 initial_state = component.default_initial_state
             if initial_state not in (_UP, _DOWN):
                 raise ValueError(f"initial state must be either _UP or _DOWN for {name}")
-            output[name] = self._simulate_component_with_forcing(component, initial_state, forced[name], intervals[name])
+            output[name] = self._simulate_component_with_forcing(
+                component, initial_state, forced[name], intervals[name] + self._event_intervals[name]
+            )
 
         # Keep the same key order as the step-wise simulation
         return {name: output[name] for name in list(self.components) + list(self.disturbances)}

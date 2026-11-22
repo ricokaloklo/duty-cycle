@@ -189,11 +189,16 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     arrival_lag_seconds = (-300.0, 3600.0)
     time_unit_seconds = 86400.0
 
-    def __init__(self, response=None, **kwargs):
+    def __init__(self, response=None, sites=None, site_correlation=0.0, **kwargs):
         super().__init__(**kwargs)
         self.response = dict(self.default_response)
         if response is not None:
             self.response.update(response)
+        # Detectors at the same site feel the same shaking: their losses are coupled through a
+        # Gaussian copula with correlation site_correlation (0: independent, 1: nested)
+        self.sites = dict(sites) if sites is not None else {}
+        assert 0.0 <= site_correlation <= 1.0, "site_correlation must be in [0, 1]"
+        self.site_correlation = site_correlation
         if self._origin_mags is None:
             raise ValueError("MagnitudeDependentTeleseismicActivity needs a catalog with a 'mag' column")
 
@@ -208,12 +213,26 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         z = a + b * (mag - self.reference_magnitude) + c * np.log10(distance_km / self.reference_distance_km)
         return 1.0 / (1.0 + np.exp(-z))
 
+    def _uniforms(self, names):
+        """One uniform per detector, correlated within sites through a Gaussian copula."""
+        from scipy.special import ndtr
+        rho = self.site_correlation
+        site_z = {}
+        u = {}
+        for name in names:
+            site = self.sites.get(name, name)
+            if site not in site_z:
+                site_z[site] = self.rng.standard_normal()
+            u[name] = ndtr(np.sqrt(rho) * site_z[site] + np.sqrt(1.0 - rho) * self.rng.standard_normal())
+        return u
+
     def event_effects(self, components_coords):
         event = self.sample_event()
         delays = {}
+        uniforms = self._uniforms(list(components_coords))
         for name, coords in components_coords.items():
             distance_m, _, _ = gps2dist_azimuth(event["latitude"], event["longitude"], coords[0], coords[1])
-            if self.rng.random() < self.loss_probability(event["mag"], distance_m / 1000, name):
+            if uniforms[name] < self.loss_probability(event["mag"], distance_m / 1000, name):
                 travel = distance_m / (self.wave_speed_km_per_dt * 1000)
                 lag = self.rng.uniform(*self.arrival_lag_seconds) / self.time_unit_seconds
                 delays[name] = max(int(np.round((travel + lag) / self.dt)), 0)
@@ -312,7 +331,9 @@ class ScheduledMaintenance(ScheduledDowntime):
     A schedule entry may instead give "lengths_hours", a list of observed outage lengths
     (from the scheduled start until the detector is UP again) to resample from, which keeps
     the rare multi-day outages that start with a maintenance; and "skip_probability", the
-    fraction of weeks without maintenance.
+    fraction of weeks without maintenance. Entries with the same "site" share their drawn
+    windows (collocated detectors are maintained together), and "restart" ("up" by
+    default, or "down") is the state when the window ends.
     """
     default_schedule = {
         "H1": dict(timezone="America/Los_Angeles", weekday=1, hour=7.75, lognormal_mu=2.106, lognormal_sigma=0.252),
@@ -345,23 +366,33 @@ class ScheduledMaintenance(ScheduledDowntime):
         step_seconds = self.dt * self.time_unit_seconds
         gps_end = self.start_gps + self.nmax * step_seconds
         intervals = {}
+        shared_draws = {}
         for name in component_names:
             if name not in self.schedule:
                 raise KeyError(f"No maintenance schedule for {name}; pass schedule={{'{name}': dict(...)}}")
             s = self.schedule[name]
-            # Include a window that started up to a day before step 0 and may still be running
-            starts_gps = weekly_local_times_gps(s["timezone"], s["weekday"], s["hour"], self.start_gps - 86400, gps_end)
-            if s.get("lengths_hours") is not None:
-                lengths_s = 3600 * self.rng.choice(np.asarray(s["lengths_hours"], dtype=float), size=len(starts_gps))
+            site = s.get("site")
+            if site is not None and site in shared_draws:
+                # Detectors at the same site share the maintenance windows
+                starts_gps, lengths_s = shared_draws[site]
             else:
-                lengths_s = 3600 * np.exp(s["lognormal_mu"] + s["lognormal_sigma"] * self.rng.standard_normal(len(starts_gps)))
-            skip = self.rng.random(len(starts_gps)) < s.get("skip_probability", 0.0)
-            starts_gps, lengths_s = starts_gps[~skip], lengths_s[~skip]
+                # Include a window that started up to a day before step 0 and may still be running
+                starts_gps = weekly_local_times_gps(s["timezone"], s["weekday"], s["hour"], self.start_gps - 86400, gps_end)
+                if s.get("lengths_hours") is not None:
+                    lengths_s = 3600 * self.rng.choice(np.asarray(s["lengths_hours"], dtype=float), size=len(starts_gps))
+                else:
+                    lengths_s = 3600 * np.exp(s["lognormal_mu"] + s["lognormal_sigma"] * self.rng.standard_normal(len(starts_gps)))
+                skip = self.rng.random(len(starts_gps)) < s.get("skip_probability", 0.0)
+                starts_gps, lengths_s = starts_gps[~skip], lengths_s[~skip]
+                if site is not None:
+                    shared_draws[site] = (starts_gps, lengths_s)
+            restart = {"up": _UP, "down": _DOWN}[s.get("restart", "up")]
             start_steps = np.floor((starts_gps - self.start_gps) / step_seconds).astype(np.int64)
             end_steps = np.ceil((starts_gps + lengths_s - self.start_gps) / step_seconds).astype(np.int64)
-            # The measured outage lengths include relocking: the detector is UP when they end
+            # By default the measured outage lengths include relocking, so the detector is UP when
+            # they end; with restart "down" (e.g. a window shared by a site) it relocks afterwards
             intervals[name] = [
-                (max(int(a), 0), min(int(b), self.nmax), _UP)
+                (max(int(a), 0), min(int(b), self.nmax), restart)
                 for a, b in zip(start_steps, end_steps) if b > 0 and a < self.nmax
             ]
         return intervals
@@ -383,16 +414,34 @@ class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDi
     """
     default_hit_probability = {"H1": 1.0, "L1": 1.0}
 
-    def __init__(self, hit_probability=None, max_delay=600.0 / 86400, **kwargs):
+    def __init__(self, hit_probability=None, max_delay=600.0 / 86400, shared_outage_probability=0.0,
+                 shared_outage_durations=None, **kwargs):
         super().__init__(**kwargs)
         self.hit_probability = dict(self.default_hit_probability)
         if hit_probability is not None:
             self.hit_probability.update(hit_probability)
         self.max_delay = max_delay
+        # With this probability the detectors hit by an event share one outage, drawn from
+        # shared_outage_durations (in units of time), and relock together; otherwise each
+        # starts a DOWN segment of its own
+        self.shared_outage_probability = shared_outage_probability
+        self.shared_outage_durations = (
+            np.asarray(shared_outage_durations, dtype=float) if shared_outage_durations is not None else None
+        )
+        if shared_outage_probability > 0 and self.shared_outage_durations is None:
+            raise ValueError("shared_outage_durations are needed when shared_outage_probability > 0")
 
     def event_effects(self, components_coords):
-        delays = {}
-        for name in components_coords:
-            if self.rng.random() < self.hit_probability.get(name, 0.0):
-                delays[name] = int(np.round(self.rng.uniform(0, self.max_delay) / self.dt))
+        """
+        Returns
+        -------
+        effects : dict
+            Component name -> delay in steps (a fresh DOWN segment starts), or
+            (delay_steps, hold_steps, restart_state) when the outage is shared.
+        """
+        hit = [name for name in components_coords if self.rng.random() < self.hit_probability.get(name, 0.0)]
+        delays = {name: int(np.round(self.rng.uniform(0, self.max_delay) / self.dt)) for name in hit}
+        if len(hit) > 1 and self.rng.random() < self.shared_outage_probability:
+            hold = max(int(np.round(self.rng.choice(self.shared_outage_durations) / self.dt)), 1)
+            return {name: (delay, hold, _UP) for name, delay in delays.items()}
         return delays
