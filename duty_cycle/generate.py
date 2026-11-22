@@ -1,0 +1,228 @@
+"""
+Generate realistic duty-cycle time series of a detector network.
+
+The generator combines, for each detector,
+- a renewal model of UP and DOWN durations (WeibullMixtureVLMC) whose parameters are
+  drawn from the posterior of a fit to a real GWOSC timeline (a "template"),
+- earthquakes that knock detectors down with a magnitude- and distance-dependent
+  probability at the arrival of the surface waves,
+- scheduled weekly maintenance at fixed local times,
+- and common-cause shocks hitting H1 and L1 together.
+
+Templates are fits to past (run, detector) timelines shipped in data/fits/. To generate
+new instances of a past run, use each detector's own template and the run's start time;
+for a future detector, borrow a template and give the site's coordinates, earthquake
+response and maintenance schedule.
+
+Example
+-------
+>>> gen = NetworkGenerator(
+...     {"H1": "o4a_H1", "L1": "o4a_L1"}, start_gps=1368195220, duration_days=30, dt_seconds=60,
+... )
+>>> realization = gen.sample(seed=1)           # dict: name -> state array (+ disturbances)
+>>> segments = gen.sample_segments(seed=1)     # dict: name -> (n, 2) GPS [start, end) UP segments
+"""
+import functools
+import json
+import os
+import pathlib
+
+import numpy as np
+import pandas as pd
+
+from . import _UP
+from .simulate import WeibullMixtureVLMC
+from .simulate_external import (
+    CommonCauseDisturbance,
+    MagnitudeDependentTeleseismicActivity,
+    ScheduledMaintenance,
+)
+from .simulate_network import IndependentUpDownSegmentsNetworkSimulator
+from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates
+
+FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
+# M>=5 events per day in the bundled 2025 USGS catalog
+DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
+# Excess rate of H1-L1 coincident lock losses in O1-O4a (0.20-0.26 per day)
+DEFAULT_COMMON_CAUSE_RATE_PER_DAY = 0.22
+
+
+def available_templates():
+    """Names ("<run>_<detector>") of the fitted templates shipped with the package."""
+    index = json.load(open(FIT_DIR / "index.json"))
+    return sorted(index)
+
+
+def load_template(name):
+    """
+    Load a fitted template.
+
+    Parameters
+    ----------
+    name : str
+        "<run>_<detector>", e.g. "o4a_H1".
+
+    Returns
+    -------
+    template : dict
+        {"ncomponents_up": int, "ncomponents_down": int, "posterior": pd.DataFrame}, with
+        posterior samples of the WeibullMixtureVLMC parameters; durations in hours.
+    """
+    index = json.load(open(FIT_DIR / "index.json"))
+    if name not in index:
+        raise KeyError(f"Unknown template {name}; available: {sorted(index)}")
+    meta = index[name]
+    return {
+        "ncomponents_up": meta["ncomponents_up"],
+        "ncomponents_down": meta["ncomponents_down"],
+        "posterior": pd.read_csv(FIT_DIR / meta["file"]),
+    }
+
+
+class NetworkGenerator:
+    """
+    Generator of realistic network duty-cycle time series.
+
+    Parameters
+    ----------
+    templates : dict
+        Detector name -> template name ("<run>_<detector>") for its UP/DOWN durations.
+    start_gps : float
+        GPS time of the first step; sets the local times of the weekly maintenance.
+    duration_days : float
+        Length of each realization in days.
+    dt_seconds : float, optional
+        Time step in seconds. By default 60.
+    coordinates : dict or None, optional
+        Detector name -> {"latitude": ..., "longitude": ...}, for detectors not in
+        utils.detector_coordinates (or to override them).
+    earthquakes : bool, optional
+        Include earthquake-induced lock losses. By default True.
+    earthquake_response : dict or None, optional
+        Detector name -> (a, b_mag, c_logdist) for MagnitudeDependentTeleseismicActivity;
+        required for detectors without a default response (anything but H1, L1, V1).
+    earthquake_rate_per_day : float, optional
+        Rate of catalog (M>=5) events.
+    maintenance : bool, optional
+        Include scheduled weekly maintenance. By default True.
+    maintenance_schedule : dict or None, optional
+        Detector name -> dict(timezone, weekday, hour, lognormal_mu, lognormal_sigma), for
+        detectors without a default schedule; a detector mapped to None has no maintenance.
+    common_cause : dict or None, optional
+        {"rate_per_day": float, "hit_probability": {name: p}}. By default shocks at
+        0.22 per day hitting both H1 and L1 when both are present; pass {} to disable.
+    """
+    def __init__(
+        self,
+        templates,
+        start_gps,
+        duration_days,
+        dt_seconds=60.0,
+        coordinates=None,
+        earthquakes=True,
+        earthquake_response=None,
+        earthquake_rate_per_day=DEFAULT_EARTHQUAKE_RATE_PER_DAY,
+        maintenance=True,
+        maintenance_schedule=None,
+        common_cause=None,
+    ):
+        self.detectors = list(templates)
+        self.templates = {name: load_template(t) for name, t in templates.items()}
+        self.start_gps = float(start_gps)
+        self.dt_seconds = float(dt_seconds)
+        self.nmax = int(round(duration_days * 86400 / dt_seconds))
+        self.coordinates = dict(detector_coordinates)
+        if coordinates is not None:
+            self.coordinates.update(coordinates)
+        self.earthquake_rate_per_day = earthquake_rate_per_day
+
+        if common_cause is None:
+            common_cause = (
+                {"rate_per_day": DEFAULT_COMMON_CAUSE_RATE_PER_DAY, "hit_probability": {"H1": 1.0, "L1": 1.0}}
+                if {"H1", "L1"} <= set(self.detectors) else {}
+            )
+        self.common_cause = common_cause
+
+        net = IndependentUpDownSegmentsNetworkSimulator(
+            nmax=self.nmax, duration=self.nmax * self.dt_seconds / 86400, truncate_output=False,
+        )
+        net.initialize_network(
+            components={
+                name: functools.partial(
+                    WeibullMixtureVLMC,
+                    ncomponents_up=t["ncomponents_up"],
+                    ncomponents_down=t["ncomponents_down"],
+                )
+                for name, t in self.templates.items()
+            },
+            components_coords=self.coordinates,
+        )
+        disturbances, disturbed = {}, {}
+        if earthquakes:
+            disturbances["earthquakes"] = functools.partial(
+                MagnitudeDependentTeleseismicActivity, response=earthquake_response
+            )
+            disturbed["earthquakes"] = self.detectors
+        schedule = dict(ScheduledMaintenance.default_schedule)
+        if maintenance_schedule is not None:
+            schedule.update(maintenance_schedule)
+        maintained = [d for d in self.detectors if schedule.get(d) is not None]
+        if maintenance and maintained:
+            disturbances["maintenance"] = functools.partial(
+                ScheduledMaintenance, schedule={d: schedule[d] for d in maintained}
+            )
+            disturbed["maintenance"] = maintained
+        if common_cause:
+            disturbances["common_cause"] = functools.partial(
+                CommonCauseDisturbance, hit_probability=common_cause["hit_probability"]
+            )
+            disturbed["common_cause"] = [d for d in common_cause["hit_probability"] if d in self.detectors]
+        net.initialize_disturbances(disturbances, disturbed)
+        if earthquakes:
+            # Durations are in days: 3.5 km/s surface waves
+            net.disturbances["earthquakes"].wave_speed_km_per_dt = 3.5 * 86400
+        if "maintenance" in net.disturbances:
+            net.disturbances["maintenance"].start_gps = self.start_gps
+        self.network = net
+
+    def draw_parameters(self, rng):
+        """Draw a parameter vector: posterior samples for the detectors, fixed rates for disturbances."""
+        values = {}
+        for name, t in self.templates.items():
+            row = t["posterior"].iloc[rng.integers(len(t["posterior"]))]
+            for param, value in row.items():
+                if param.startswith(("scale_up", "scale_down", "initial_deadtime")):
+                    value = value / 24.0  # hours -> days
+                values[f"{param}^{name}"] = value
+        values["rate^earthquakes"] = self.earthquake_rate_per_day
+        if self.common_cause:
+            values["rate^common_cause"] = self.common_cause["rate_per_day"]
+        return [values[n] for n in self.network.param_names]
+
+    def sample(self, seed=None):
+        """
+        Simulate one realization.
+
+        Returns
+        -------
+        realization : dict
+            Detector (and disturbance) name -> state array of length nmax, one step per dt_seconds.
+        """
+        rng = np.random.default_rng(seed)
+        self.network.set_rng(rng)
+        return self.network.simulate_duty_cycle(self.draw_parameters(rng))
+
+    def sample_segments(self, seed=None):
+        """
+        Simulate one realization as GWOSC-style UP segment lists.
+
+        Returns
+        -------
+        segments : dict
+            Detector name -> array of shape (n, 2) with GPS [start, end) of each UP segment.
+        """
+        realization = self.sample(seed)
+        return {
+            name: convert_state_bit_timeseries_to_up_segments(realization[name], self.dt_seconds, self.start_gps)
+            for name in self.detectors
+        }
