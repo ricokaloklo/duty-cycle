@@ -324,3 +324,27 @@ def weekly_local_times_gps(timezone, weekday, hour, gps_start, gps_end):
             times.append(t)
         day = (dtm.datetime(day.year, day.month, day.day) + dtm.timedelta(days=7)).replace(tzinfo=day.tzinfo)
     return np.array(times)
+
+def convert_state_bit_timeseries_to_up_segments(bit_ts, dt, start_time=0.0):
+    """
+    Convert a state time series into a list of UP segments, like the GWOSC timelines.
+
+    Parameters
+    ----------
+    bit_ts : array_like
+        Time series of _UP/_DOWN states; step i covers [start_time + i*dt, start_time + (i+1)*dt).
+    dt : float
+        Time step.
+    start_time : float, optional
+        Time of the start of step 0 (e.g. a GPS time if dt is in seconds).
+
+    Returns
+    -------
+    segments : np.ndarray of shape (n, 2)
+        Start and end times [start, end) of each UP segment.
+    """
+    up_segments, _ = find_contiguous_up_and_down_segments(bit_ts)
+    if len(up_segments) == 0:
+        return np.empty((0, 2))
+    idx = np.asarray(up_segments, dtype=float)
+    return np.stack([start_time + idx[:, 0] * dt, start_time + (idx[:, 1] + 1) * dt], axis=1)

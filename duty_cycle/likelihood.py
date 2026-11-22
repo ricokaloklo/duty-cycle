@@ -119,7 +119,8 @@ class SegmentData:
         return data
 
     @classmethod
-    def from_up_segments(cls, starts, ends, run_start=None, run_end=None, min_gap=0.0, interruptions=None):
+    def from_up_segments(cls, starts, ends, run_start=None, run_end=None, min_gap=0.0, interruptions=None,
+                         censor_windows=None):
         """
         Extract segment durations from a list of UP segments, e.g. GWOSC timelines.
 
@@ -141,6 +142,10 @@ class SegmentData:
             segment ending inside a window was ended by it, so it is right-censored; a DOWN
             segment overlapping a window is dropped, since its length is set by the
             interruption rather than by the DOWN duration distribution.
+        censor_windows : array_like of shape (n, 2) or None, optional
+            Windows [a, b] in which an UP segment ending is attributed to another cause
+            (a competing risk, e.g. a shock shared with another detector): such UP
+            segments are right-censored, while the following DOWN segment is kept.
 
         Returns
         -------
@@ -181,6 +186,10 @@ class SegmentData:
                 censored |= ended_inside
                 overlapping_down = ~seg_up & (seg_start < b) & (seg_end > a)
                 keep &= ~overlapping_down
+
+        if censor_windows is not None and len(censor_windows) > 0:
+            for a, b in np.asarray(censor_windows, dtype=float).reshape(-1, 2):
+                censored |= seg_up & (seg_end >= a) & (seg_end <= b)
 
         if len(durations) < 2:
             # A single segment spanning the whole run: nothing but a censored, left-truncated duration

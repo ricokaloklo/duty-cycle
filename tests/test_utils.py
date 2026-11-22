@@ -51,3 +51,10 @@ def test_all_timelines_load():
     for run, detector in pairs:
         starts, ends, run_start, run_end = load_timeline(run, detector)
         assert len(starts) > 0
+
+
+def test_up_segments_roundtrip_with_segment_data():
+    from duty_cycle.utils import convert_state_bit_timeseries_to_up_segments
+    bit_ts = np.array([0, 1, 1, 0, 0, 0, 1, 1, 1, 1])
+    seg = convert_state_bit_timeseries_to_up_segments(bit_ts, dt=2.0, start_time=100.0)
+    np.testing.assert_array_equal(seg, [[102, 106], [112, 120]])

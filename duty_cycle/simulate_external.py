@@ -283,3 +283,34 @@ class ScheduledMaintenance(Simulator):
                 for a, b in zip(start_steps, end_steps) if b > 0 and a < self.nmax
             ]
         return intervals
+
+
+class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDisturbance):
+    """
+    Shocks that knock several detectors down at about the same time, for reasons other
+    than earthquakes (e.g. shared infrastructure or coordinated activities).
+
+    Events occur as a Poisson process with the given rate per unit time. Each event knocks
+    each affected component down with probability hit_probability[name], after a delay
+    drawn uniformly from [0, max_delay] (in units of time).
+
+    In O1-O4a, H1 and L1 lost lock within 10 minutes of each other more often than
+    expected by chance, even keeping the time of day and week: an excess of about 0.2
+    per day in every run, of which earthquakes explain only a minority. With
+    hit_probability 1 for both, rate ~0.2 per day reproduces it.
+    """
+    default_hit_probability = {"H1": 1.0, "L1": 1.0}
+
+    def __init__(self, hit_probability=None, max_delay=600.0 / 86400, **kwargs):
+        super().__init__(**kwargs)
+        self.hit_probability = dict(self.default_hit_probability)
+        if hit_probability is not None:
+            self.hit_probability.update(hit_probability)
+        self.max_delay = max_delay
+
+    def event_effects(self, components_coords):
+        delays = {}
+        for name in components_coords:
+            if self.rng.random() < self.hit_probability.get(name, 0.0):
+                delays[name] = int(np.round(self.rng.uniform(0, self.max_delay) / self.dt))
+        return delays

@@ -193,3 +193,29 @@ def test_scheduled_maintenance_in_network():
     assert np.mean(h1 == _DOWN) < 0.1
     with pytest.raises(NotImplementedError):
         net.simulate_duty_cycle([100.0, 1.0, 0.0, 0.01, 1.0, 0.0], method="stepwise")
+
+
+def test_from_up_segments_censor_windows_keep_down():
+    starts, ends = [10, 40, 70], [30, 60, 100]
+    data = SegmentData.from_up_segments(starts, ends, 0, 100, censor_windows=[(59, 61)])
+    np.testing.assert_array_equal(data.up, [20])
+    np.testing.assert_array_equal(np.sort(data.up_censored), [20, 30])
+    np.testing.assert_array_equal(data.down, [10, 10])
+
+
+def test_common_cause_hits_both_detectors():
+    from duty_cycle.simulate_network import IndependentUpDownSegmentsNetworkSimulator
+    from duty_cycle.simulate_external import CommonCauseDisturbance
+    from duty_cycle.utils import detector_coordinates
+    net = IndependentUpDownSegmentsNetworkSimulator(nmax=20 * 1440, duration=20.0, truncate_output=False, random_seed=18)
+    net.initialize_network(components={"H1": WeibullVLMC, "L1": WeibullVLMC}, components_coords=detector_coordinates)
+    net.initialize_disturbances(disturbances={"cc": CommonCauseDisturbance}, disturbed_components={"cc": ["H1", "L1"]})
+    # Practically never losing lock on their own, so all losses come from common shocks
+    out = net.simulate_duty_cycle([1e6, 1.0, 0.0, 0.01, 1.0, 0.0] * 2 + [2.0])
+    lh = np.flatnonzero(np.diff(out["H1"]) == -1)
+    ll = np.flatnonzero(np.diff(out["L1"]) == -1)
+    events = np.flatnonzero(out["cc"] == 1)
+    assert len(events) > 10
+    assert abs(len(lh) - len(events)) <= 2 and abs(len(ll) - len(events)) <= 2
+    # Each H1 loss has an L1 loss within the maximum delay (600 s = 10 one-minute steps)
+    assert all(np.min(np.abs(ll - t)) <= 10 for t in lh)
