@@ -8,6 +8,14 @@
         "comment": "coordiantes obtained from https://dcc.ligo.org/LIGO-T980044/public"
     },
     {
+        "name": "H2",
+        "location": {
+            "latitude": 46.45514666666667,
+            "longitude": -119.4076571388889
+        },
+        "comment": "Collocated with H1 at LIGO Hanford (initial LIGO, S5)"
+    },
+    {
         "name": "L1",
         "location": {
             "latitude": 30.562894333333332,

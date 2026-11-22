@@ -30,6 +30,11 @@ setuptools.setup(
         "duty_cycle": [
             'data/detector_loc.json',
             'data/USGS_EarthquakeCatalogFrom2025_MagnAbove5.csv',
+            'data/s5_H1_times.dat',
+            'data/s5_H2_times.dat',
+            'data/s5_L1_times.dat',
+            'data/planned_breaks.json',
+            'data/fits/maintenance.json',
             'data/o1_H1_times.dat',
             'data/o1_L1_times.dat',
             'data/o2_H1_times.dat',

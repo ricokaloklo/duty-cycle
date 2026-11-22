@@ -218,6 +218,7 @@ convert_duty_factor_timeseries_to_state_bit_timeseries = convert_duty_cycle_time
 # GWOSC run pages. The O4a timeline file also holds a few pre-run segments from 2023-05-15
 # (released for SN2023ixf and GW230518); the run itself started on 2023-05-24 15:00 UTC.
 OBSERVING_RUN_SPANS = {
+    "s5": (815155213, 875232014),
     "o1": (1126051217, 1126051217 + 11203200),
     "o2": (1164556817, 1164556817 + 23176801),
     "o3a": (1238166018, 1238166018 + 15811200),
