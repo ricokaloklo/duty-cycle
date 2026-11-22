@@ -338,3 +338,19 @@ def test_condition_with_forced_losses_keeps_duty_factor():
         duty[with_cond] = np.mean(ds)
     # Without accounting for the forced losses the duty factor rises by ~0.04
     assert abs(duty[True] - duty[False]) < 0.025, duty
+
+
+def test_periodic_downtime():
+    from duty_cycle.simulate_external import PeriodicDowntime
+    p = PeriodicDowntime(nmax=60 * 24 * 60, duration=60.0, period_days=14.0, first_start_gps=1e9 + 2 * 86400,
+                         length_hours=6.0, random_seed=28)
+    p.start_gps = 1e9
+    iv = p.forced_intervals(["A", "B"])["A"]
+    starts = np.array([a for a, _, _ in iv])
+    # Every 14 days from day 2, in one-minute steps, each 6 h long
+    np.testing.assert_array_equal(starts, (2 + 14 * np.arange(5)) * 1440)
+    assert all(b - a == 360 for a, b, _ in iv)
+    j = PeriodicDowntime(nmax=60 * 24 * 60, duration=60.0, period_days=14.0, lognormal=(1.0, 0.3),
+                         jitter_hours=12.0, skip_probability=0.5, random_seed=29)
+    j.start_gps = 1e9
+    assert 0 < len(j.forced_intervals(["A"])["A"]) <= 5

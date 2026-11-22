@@ -574,3 +574,70 @@ class WeibullCondition(WeibullVLMC):
         initial = _DOWN if self.rng.random() < self.fraction_bad() else _UP
         states, lengths = self.simulate_segment_lengths(initial, self.nmax)
         return np.repeat(states, lengths)
+
+
+class PeriodicDowntime(ScheduledDowntime):
+    """
+    Downtime repeating with a fixed period in absolute time (no weekdays or time zones), e.g.
+    the scheduled data gaps of a space-based detector for antenna re-pointing.
+
+    Parameters
+    ----------
+    period_days : float
+        Time between the starts of consecutive gaps, in days.
+    first_start_gps : float or None, optional
+        GPS time of one gap start (the phase of the schedule); by default start_gps.
+    length_hours : float, optional
+        Gap length in hours, if fixed.
+    lengths_hours : array_like or None, optional
+        Observed gap lengths in hours to resample from (takes precedence over length_hours).
+    lognormal : tuple or None, optional
+        (mu, sigma) of log(length in hours), for lognormally distributed lengths.
+    jitter_hours : float, optional
+        Each gap start is shifted by a uniform random offset in [-jitter, +jitter] hours.
+    restart : str, optional
+        "up" (default): observing resumes when the gap ends; "down": the detector still has to
+        recover, with a DOWN segment of its own.
+    skip_probability : float, optional
+        Probability that a scheduled gap does not happen.
+    """
+    def __init__(self, nmax, period_days=14.0, first_start_gps=None, length_hours=3.0, lengths_hours=None,
+                 lognormal=None, jitter_hours=0.0, restart="up", skip_probability=0.0, **kwargs):
+        super().__init__(nmax, **kwargs)
+        self.period_days = period_days
+        self.first_start_gps = first_start_gps
+        self.length_hours = length_hours
+        self.lengths_hours = None if lengths_hours is None else np.asarray(lengths_hours, dtype=float)
+        self.lognormal = lognormal
+        self.jitter_hours = jitter_hours
+        self.restart = restart
+        self.skip_probability = skip_probability
+
+    def _draw_lengths_hours(self, n):
+        if self.lengths_hours is not None:
+            return self.rng.choice(self.lengths_hours, size=n)
+        if self.lognormal is not None:
+            mu, sigma = self.lognormal
+            return np.exp(mu + sigma * self.rng.standard_normal(n))
+        return np.full(n, float(self.length_hours))
+
+    def forced_intervals(self, component_names):
+        if self.start_gps is None:
+            raise ValueError("Set start_gps (GPS time of step 0) before simulating PeriodicDowntime")
+        period = self.period_days * 86400.0
+        gps_end = self.start_gps + self.nmax * self.dt * self.time_unit_seconds
+        anchor = self.start_gps if self.first_start_gps is None else self.first_start_gps
+        k0 = int(np.floor((self.start_gps - anchor) / period)) - 1
+        k1 = int(np.ceil((gps_end - anchor) / period)) + 1
+        starts = anchor + period * np.arange(k0, k1 + 1)
+        starts = starts + 3600.0 * self.rng.uniform(-self.jitter_hours, self.jitter_hours, len(starts))
+        lengths = 3600.0 * self._draw_lengths_hours(len(starts))
+        keep = self.rng.random(len(starts)) >= self.skip_probability
+        restart = {"up": _UP, "down": _DOWN}[self.restart]
+        intervals = []
+        for a, length in zip(starts[keep], lengths[keep]):
+            steps = self._steps(a, a + length)
+            if steps is not None:
+                intervals.append((*steps, restart))
+        # The schedule is common to all components (e.g. one spacecraft constellation)
+        return {name: list(intervals) for name in component_names}
