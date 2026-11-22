@@ -92,3 +92,7 @@ def visualize_posterior(
         g.add_param_markers(truths, color="grey", ls="--", lw=1.2)
 
     return g
+
+# Define aliases for the functions
+plot_duty_cycle = visualize_duty_cycle
+plot_posterior = visualize_posterior
