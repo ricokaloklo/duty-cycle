@@ -170,6 +170,10 @@ def test_from_up_segments_interruptions():
     np.testing.assert_array_equal(data.up, [20])
     np.testing.assert_array_equal(np.sort(data.up_censored), [20, 30])
     np.testing.assert_array_equal(data.down, [10])
+    # Window [33, 36] inside the DOWN [30, 40): its first 3 units are kept, censored
+    data = SegmentData.from_up_segments(starts, ends, 0, 100, interruptions=[(33, 36)])
+    np.testing.assert_array_equal(data.down, [10])
+    np.testing.assert_array_equal(data.down_censored, [3])
 
 
 def test_scheduled_maintenance_in_network():

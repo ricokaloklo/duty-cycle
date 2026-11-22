@@ -152,6 +152,8 @@ class SegmentData:
             segment ending inside a window was ended by it, so it is right-censored; a DOWN
             segment overlapping a window is dropped, since its length is set by the
             interruption rather than by the DOWN duration distribution.
+            A DOWN segment that began before the window is kept as right-censored at the
+            start of the window.
         censor_windows : array_like of shape (n, 2) or None, optional
             Windows [a, b] in which an UP segment ending is attributed to another cause
             (a competing risk, e.g. a shock shared with another detector): such UP
@@ -199,7 +201,12 @@ class SegmentData:
                 ended_inside = seg_up & (seg_end >= a) & (seg_end <= b)
                 censored |= ended_inside
                 overlapping_down = ~seg_up & (seg_start < b) & (seg_end > a)
-                keep &= ~overlapping_down
+                # A DOWN segment already running when the interruption began lasted at
+                # least until then: keep that part, right-censored
+                began_before = overlapping_down & (seg_start < a)
+                durations = np.where(began_before, np.minimum(durations, a - seg_start), durations)
+                censored |= began_before
+                keep &= ~(overlapping_down & ~began_before)
 
         if censor_windows is not None and len(censor_windows) > 0:
             for a, b in np.asarray(censor_windows, dtype=float).reshape(-1, 2):
