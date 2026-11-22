@@ -94,3 +94,65 @@ def test_real_timeline_conserves_time():
     assert np.isclose(total + first, run_end - run_start)
     assert np.isclose(data.up.sum() + data.up_censored.sum() + (first if starts[0] == run_start else 0),
                       np.sum(ends - starts))
+
+
+from duty_cycle.durations import ShiftedWeibullMixture
+from duty_cycle.likelihood import independent_segments_log_likelihood
+from duty_cycle.simulate import WeibullMixtureVLMC
+
+MIXTURE_PARAMS = {
+    "scale_up": 0.005, "shape_up_1": 0.8, "scale_ratio_up_2": 20.0, "shape_up_2": 1.5,
+    "weight_frac_up_1": 0.3, "initial_deadtime_up": 0.001,
+    "scale_down": 0.002, "shape_down_1": 1.2, "scale_ratio_down_2": 8.0, "shape_down_2": 0.7,
+    "weight_frac_down_1": 0.6, "scale_ratio_down_3": 10.0, "shape_down_3": 2.0,
+    "weight_frac_down_2": 0.5, "initial_deadtime_down": 0.0,
+}
+
+
+def test_mixture_distribution_consistency():
+    rng = np.random.default_rng(14)
+    dist = ShiftedWeibullMixture([0.2, 0.5, 0.3], [0.01, 0.3, 2.0], [0.7, 1.5, 3.0], t_dead=0.002)
+    x = dist.sample(200_000, rng)
+    assert x.min() > 0.002
+    for t in (0.005, 0.1, 1.0, 2.5):
+        assert np.isclose(np.mean(x > t), np.exp(dist.logsf(t)), atol=4e-3)
+    assert np.isclose(x.mean(), dist.mean(), rtol=1e-2)
+    # pdf integrates to the cdf
+    grid = np.linspace(0.002, 3.0, 400_001)
+    integral = np.trapezoid(np.exp(dist.logpdf(grid[1:])), grid[1:])
+    assert np.isclose(integral, dist.cdf(3.0) - dist.cdf(grid[1]), atol=2e-3)
+
+
+def test_mixture_param_names():
+    sim = WeibullMixtureVLMC(nmax=10, ncomponents_up=2, ncomponents_down=3)
+    assert set(sim.param_names) == set(MIXTURE_PARAMS)
+    assert len(sim.param_labels) == len(sim.param_names)
+
+
+def test_mixture_discrete_likelihood_equals_stepwise_product():
+    sim = WeibullMixtureVLMC(nmax=400, ncomponents_up=2, ncomponents_down=3, truncate_output=False, random_seed=15)
+    params = [MIXTURE_PARAMS[n] for n in sim.param_names]
+    for _ in range(3):
+        bit_ts = sim.simulate_duty_cycle(params)
+        data = SegmentData.from_state_bit_timeseries(bit_ts, sim.dt)
+        expected = stepwise_log_likelihood(sim, params, bit_ts)
+        got = independent_segments_log_likelihood(sim, params, data, dt=sim.dt)
+        assert np.isclose(got, expected, rtol=1e-9)
+
+
+def test_mixture_segment_matches_stepwise():
+    import sys, os; sys.path.insert(0, os.path.dirname(__file__))
+    from test_simulate import complete_lengths, assert_same_distribution
+    sim = WeibullMixtureVLMC(nmax=400, ncomponents_up=2, ncomponents_down=3, truncate_output=False, random_seed=16)
+    params = [MIXTURE_PARAMS[n] for n in sim.param_names]
+    fast = [sim.simulate_duty_cycle(params) for _ in range(150)]
+    slow = [sim.simulate_duty_cycle(params, method="stepwise") for _ in range(150)]
+    for a, b in zip(complete_lengths(fast), complete_lengths(slow)):
+        assert_same_distribution(a, b)
+
+
+def test_invalid_mixture_params_give_minus_inf():
+    sim = WeibullMixtureVLMC(nmax=10, ncomponents_up=2, ncomponents_down=3)
+    bad = dict(MIXTURE_PARAMS, scale_ratio_up_2=0.5)
+    data = SegmentData(up=[0.1], down=[0.2])
+    assert independent_segments_log_likelihood(sim, bad, data) == -np.inf

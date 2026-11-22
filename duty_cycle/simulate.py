@@ -1,10 +1,16 @@
 import numpy as np
 
 from . import _UP, _DOWN, _UNDEF
+from .durations import ShiftedWeibullMixture
 from .utils import (
     find_contiguous_up_and_down_segments,
     convert_start_end_indices_to_duration,
 )
+
+def _durations_to_lengths(durations, dt, nmax):
+    """Segment lengths in steps, L = max(1, ceil(X/dt)), capped at nmax+1 to avoid overflow."""
+    steps = np.ceil(np.minimum(np.asarray(durations) / dt, nmax + 1))
+    return np.maximum(steps, 1).astype(np.int64)
 
 class Simulator:
     param_names = []
@@ -469,15 +475,18 @@ class WeibullVLMC(IndependentUpDownSegments):
         b = max((n-1)*dt - t_dead, 0.0) / lam
         return 1 - np.exp(-a**k + b**k)
 
-    def sample_segment_lengths(self, state, size):
+    def duration_distribution(self, state):
+        """The continuous distribution of segment durations in the given state."""
         suffix = "up" if state == _UP else "down"
-        lam = self.params[f"scale_{suffix}"]
-        k = self.params[f"shape_{suffix}"]
-        t_dead = self.params[f"initial_deadtime_{suffix}"]
-        x = t_dead + lam * self.rng.standard_exponential(size) ** (1.0/k)
-        # Cap before casting so that astronomically long segments do not overflow
-        steps = np.ceil(np.minimum(x / self.dt, self.nmax + 1))
-        return np.maximum(steps, 1).astype(np.int64)
+        return ShiftedWeibullMixture(
+            [1.0],
+            [self.params[f"scale_{suffix}"]],
+            [self.params[f"shape_{suffix}"]],
+            self.params[f"initial_deadtime_{suffix}"],
+        )
+
+    def sample_segment_lengths(self, state, size):
+        return _durations_to_lengths(self.duration_distribution(state).sample(size, self.rng), self.dt, self.nmax)
 
     def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
         if initial_state is None:
@@ -492,4 +501,94 @@ class WeibullVLMC(IndependentUpDownSegments):
         assert self.params["shape_down"] > 0, "shape_down must be positive"
         assert self.params["initial_deadtime_down"] >= 0, "initial_deadtime_down must be non-negative"
 
+        return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)
+
+class WeibullMixtureVLMC(IndependentUpDownSegments):
+    """
+    Like WeibullVLMC, but each state's durations follow a mixture of Weibull distributions.
+
+    Real lock and downtime durations mix very different populations (e.g. seconds-long
+    data dropouts, hour-long relocks and multi-day outages), which a single Weibull
+    distribution cannot describe. With K components for a state, its parameters are
+
+    - scale_<state>: scale of the first (shortest) component;
+    - scale_ratio_<state>_<i> (i = 2..K): scale of component i over that of component i-1,
+      which must be >= 1 to order the components and avoid label switching;
+    - shape_<state>_<i> (i = 1..K): Weibull shapes;
+    - weight_frac_<state>_<i> (i = 1..K-1): stick-breaking fractions, so that
+      w_1 = f_1, w_2 = (1 - f_1) f_2, ..., w_K = prod_i (1 - f_i);
+    - initial_deadtime_<state>: dead time shared by all components.
+
+    Use functools.partial(WeibullMixtureVLMC, ncomponents_up=..., ncomponents_down=...) to
+    pass it as a component of a NetworkSimulator.
+    """
+    def __init__(self, nmax, ncomponents_up=2, ncomponents_down=2, **kwargs):
+        super().__init__(nmax, **kwargs)
+        self.ncomponents = {"up": int(ncomponents_up), "down": int(ncomponents_down)}
+        assert min(self.ncomponents.values()) >= 1, "need at least one component per state"
+        self.param_names, self.param_labels = [], []
+        for state in ("up", "down"):
+            names, labels = self._state_param_names(state, self.ncomponents[state])
+            self.param_names += names
+            self.param_labels += labels
+
+    @staticmethod
+    def _state_param_names(state, ncomp):
+        names = [f"scale_{state}", f"shape_{state}_1"]
+        labels = [rf"$\lambda_{{\rm {state},1}}$", rf"$k_{{\rm {state},1}}$"]
+        for i in range(2, ncomp + 1):
+            names += [f"scale_ratio_{state}_{i}", f"shape_{state}_{i}", f"weight_frac_{state}_{i-1}"]
+            labels += [
+                rf"$\lambda_{{\rm {state},{i}}}/\lambda_{{\rm {state},{i-1}}}$",
+                rf"$k_{{\rm {state},{i}}}$",
+                rf"$f_{{\rm {state},{i-1}}}$",
+            ]
+        names.append(f"initial_deadtime_{state}")
+        labels.append(rf"$t_{{\rm dead,{state}}}$")
+        return names, labels
+
+    def realize_cont_up_timescale(self):
+        return np.nan # Not used in this model
+
+    def realize_cont_down_timescale(self):
+        return np.nan # Not used in this model
+
+    def duration_distribution(self, state):
+        """The continuous distribution of segment durations in the given state."""
+        s = "up" if state == _UP else "down"
+        p = self.params
+        ncomp = self.ncomponents[s]
+        ratios = [1.0] + [p[f"scale_ratio_{s}_{i}"] for i in range(2, ncomp + 1)]
+        if any(r < 1 for r in ratios):
+            raise ValueError("scale ratios must be >= 1")
+        scales = p[f"scale_{s}"] * np.cumprod(ratios)
+        shapes = [p[f"shape_{s}_{i}"] for i in range(1, ncomp + 1)]
+        fracs = np.array([p[f"weight_frac_{s}_{i}"] for i in range(1, ncomp)], dtype=float)
+        if np.any(fracs < 0) or np.any(fracs > 1):
+            raise ValueError("weight fractions must lie in [0, 1]")
+        remaining = np.r_[1.0, np.cumprod(1.0 - fracs)]
+        weights = remaining * np.r_[fracs, 1.0]
+        return ShiftedWeibullMixture(weights, scales, shapes, p[f"initial_deadtime_{s}"])
+
+    def sample_segment_lengths(self, state, size):
+        return _durations_to_lengths(self.duration_distribution(state).sample(size, self.rng), self.dt, self.nmax)
+
+    def _hazard(self, state, n, dt):
+        dist = self.duration_distribution(state)
+        a, b = dist.logsf((n - 1) * dt), dist.logsf(n * dt)
+        return -np.expm1(b - a) if np.isfinite(a) else 1.0
+
+    def transition_prob_utd(self, idx, idx_lastchange, dt, cont_up_time):
+        return self._hazard(_UP, idx - idx_lastchange, dt)
+
+    def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
+        return self._hazard(_DOWN, idx - idx_lastchange, dt)
+
+    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
+        if initial_state is None:
+            initial_state = self.default_initial_state
+        self.params = self.unpack_params(simulation_params, use_torch=True)
+        # Validate the parameters
+        self.duration_distribution(_UP)
+        self.duration_distribution(_DOWN)
         return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)

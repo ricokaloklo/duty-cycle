@@ -17,7 +17,7 @@ Two flavours are provided:
 """
 import numpy as np
 
-from . import _UP
+from . import _UP, _DOWN
 from .simulate import WeibullVLMC
 from .utils import find_contiguous_up_and_down_segments
 
@@ -254,6 +254,44 @@ def segment_log_likelihood(durations, censored_durations, logsf, logpdf, dt=None
     )
 
 
+def independent_segments_log_likelihood(model, params, data, dt=None):
+    """
+    Exact log-likelihood of a model with independent UP and DOWN segment durations.
+
+    Parameters
+    ----------
+    model : IndependentUpDownSegments
+        A simulator providing duration_distribution(state), e.g. WeibullVLMC or
+        WeibullMixtureVLMC. Its params attribute is overwritten.
+    params : dict or array_like
+        Parameters, keyed (or ordered) as model.param_names.
+    data : SegmentData
+        Observed segment durations, in the same time unit as the parameters.
+    dt : float or None, optional
+        Time step for the exact discrete likelihood of the simulator; None for the
+        continuous likelihood.
+
+    Returns
+    -------
+    log_likelihood : float
+        -inf for invalid parameters.
+    """
+    if not isinstance(params, dict):
+        params = dict(zip(model.param_names, params))
+    model.params = params
+    total = 0.0
+    for state, complete, censored in (
+        (_UP, data.up, data.up_censored),
+        (_DOWN, data.down, data.down_censored),
+    ):
+        try:
+            dist = model.duration_distribution(state)
+        except ValueError:
+            return -np.inf
+        total += segment_log_likelihood(complete, censored, dist.logsf, dist.logpdf, dt=dt)
+    return float(total)
+
+
 def weibull_vlmc_log_likelihood(params, data, dt=None):
     """
     Exact log-likelihood of the WeibullVLMC model.
@@ -272,36 +310,23 @@ def weibull_vlmc_log_likelihood(params, data, dt=None):
     -------
     log_likelihood : float
     """
-    if not isinstance(params, dict):
-        params = dict(zip(WeibullVLMC.param_names, params))
-    total = 0.0
-    for state, complete, censored in (
-        ("up", data.up, data.up_censored),
-        ("down", data.down, data.down_censored),
-    ):
-        scale = params[f"scale_{state}"]
-        shape = params[f"shape_{state}"]
-        t_dead = params[f"initial_deadtime_{state}"]
-        if scale <= 0 or shape <= 0 or t_dead < 0:
-            return -np.inf
-        total += segment_log_likelihood(
-            complete, censored,
-            lambda t: shifted_weibull_logsf(t, scale, shape, t_dead),
-            lambda t: shifted_weibull_logpdf(t, scale, shape, t_dead),
-            dt=dt,
-        )
-    return float(total)
+    return independent_segments_log_likelihood(_WEIBULL_VLMC, params, data, dt=dt)
 
 
-def make_bilby_likelihood(data, dt=None):
+_WEIBULL_VLMC = WeibullVLMC(nmax=1)
+
+
+def make_bilby_likelihood(data, dt=None, model=None):
     """
-    Wrap weibull_vlmc_log_likelihood as a bilby.Likelihood.
+    Wrap independent_segments_log_likelihood as a bilby.Likelihood.
 
     Parameters
     ----------
     data : SegmentData
     dt : float or None, optional
-        See weibull_vlmc_log_likelihood.
+        See independent_segments_log_likelihood.
+    model : IndependentUpDownSegments or None, optional
+        The model; by default WeibullVLMC.
 
     Returns
     -------
@@ -309,13 +334,17 @@ def make_bilby_likelihood(data, dt=None):
     """
     import bilby
 
-    class WeibullVLMCLikelihood(bilby.Likelihood):
+    if model is None:
+        model = WeibullVLMC(nmax=1)
+
+    class IndependentSegmentsLikelihood(bilby.Likelihood):
         def __init__(self):
-            super().__init__(parameters={name: None for name in WeibullVLMC.param_names})
+            super().__init__(parameters={name: None for name in model.param_names})
             self.data = data
             self.dt = dt
+            self.model = model
 
         def log_likelihood(self):
-            return weibull_vlmc_log_likelihood(self.parameters, self.data, dt=self.dt)
+            return independent_segments_log_likelihood(self.model, dict(self.parameters), self.data, dt=self.dt)
 
-    return WeibullVLMCLikelihood()
+    return IndependentSegmentsLikelihood()
