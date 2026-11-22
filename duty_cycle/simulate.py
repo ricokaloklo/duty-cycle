@@ -12,6 +12,16 @@ def _durations_to_lengths(durations, dt, nmax):
     steps = np.ceil(np.minimum(np.asarray(durations) / dt, nmax + 1))
     return np.maximum(steps, 1).astype(np.int64)
 
+def _sample_below(dist, upper, size, rng, max_rounds=100):
+    """Draw from dist conditioned on X <= upper (rejection sampling)."""
+    out = np.empty(0)
+    for _ in range(max_rounds):
+        x = dist.sample(max(2 * size, 16), rng)
+        out = np.r_[out, x[x <= upper]]
+        if len(out) >= size:
+            return out[:size]
+    raise RuntimeError("could not sample below the tail threshold; is the threshold too low?")
+
 class Simulator:
     param_names = []
     param_labels = []
@@ -521,9 +531,20 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
 
     Use functools.partial(WeibullMixtureVLMC, ncomponents_up=..., ncomponents_down=...) to
     pass it as a component of a NetworkSimulator.
+
+    Optionally, the rare longest segments can come from an empirical tail instead of the
+    mixture: tails={"down": {"threshold": u, "values": [...], "probability": p}} draws a
+    DOWN duration from the given values (all > u) with probability p, and otherwise from
+    the mixture conditioned on being <= u. Durations are in the simulation time unit.
+    Tails only affect the segment-wise simulation, not the transition probabilities.
     """
-    def __init__(self, nmax, ncomponents_up=2, ncomponents_down=2, **kwargs):
+    def __init__(self, nmax, ncomponents_up=2, ncomponents_down=2, tails=None, **kwargs):
         super().__init__(nmax, **kwargs)
+        self.tails = dict(tails) if tails is not None else {}
+        for state, tail in self.tails.items():
+            assert state in ("up", "down"), "tails keys must be 'up' or 'down'"
+            assert np.all(np.asarray(tail["values"]) > tail["threshold"]), "tail values must exceed the threshold"
+            assert 0 <= tail["probability"] < 1, "tail probability must be in [0, 1)"
         self.ncomponents = {"up": int(ncomponents_up), "down": int(ncomponents_down)}
         assert min(self.ncomponents.values()) >= 1, "need at least one component per state"
         self.param_names, self.param_labels = [], []
@@ -570,8 +591,24 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
         weights = remaining * np.r_[fracs, 1.0]
         return ShiftedWeibullMixture(weights, scales, shapes, p[f"initial_deadtime_{s}"])
 
+    def sample_durations(self, state, size):
+        """Draw continuous durations, using the empirical tail if one is set for this state."""
+        dist = self.duration_distribution(state)
+        tail = self.tails.get("up" if state == _UP else "down")
+        if tail is None:
+            return dist.sample(size, self.rng)
+        u = tail["threshold"]
+        in_tail = self.rng.random(size) < tail["probability"]
+        out = np.empty(size)
+        out[in_tail] = self.rng.choice(np.asarray(tail["values"], dtype=float), size=in_tail.sum())
+        # The body: the mixture conditioned on <= u, by inverse-CDF sampling on [0, F(u)]
+        nbody = size - in_tail.sum()
+        if nbody > 0:
+            out[~in_tail] = _sample_below(dist, u, nbody, self.rng)
+        return out
+
     def sample_segment_lengths(self, state, size):
-        return _durations_to_lengths(self.duration_distribution(state).sample(size, self.rng), self.dt, self.nmax)
+        return _durations_to_lengths(self.sample_durations(state, size), self.dt, self.nmax)
 
     def _hazard(self, state, n, dt):
         dist = self.duration_distribution(state)

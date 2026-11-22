@@ -78,6 +78,15 @@ def load_template(name):
         "ncomponents_up": meta["ncomponents_up"],
         "ncomponents_down": meta["ncomponents_down"],
         "posterior": pd.read_csv(FIT_DIR / meta["file"]),
+        # Empirical tails of the durations, in hours (optional)
+        "tails": meta.get("tails", {}),
+    }
+
+
+def _tails_in_days(tails_hours):
+    return {
+        state: {"threshold": t["threshold"] / 24.0, "values": np.asarray(t["values"]) / 24.0, "probability": t["probability"]}
+        for state, t in tails_hours.items()
     }
 
 
@@ -112,6 +121,10 @@ class NetworkGenerator:
         lengths_hours (observed outage lengths to resample) and skip_probability, for detectors
         without a default schedule; a detector mapped to None has no maintenance. A detector
         using its own template (e.g. "H1": "o4a_H1") resamples that run's observed outages.
+    use_empirical_tails : bool, optional
+        Draw the rare longest outages from the template's observed ones (by default True);
+        the fitted mixtures underestimate the multi-day outages that dominate week-to-week
+        variability.
     common_cause : dict or None, optional
         {"rate_per_day": float, "hit_probability": {name: p}}. By default shocks at
         0.38 per day hitting both H1 and L1 when both are present; pass {} to disable.
@@ -129,6 +142,7 @@ class NetworkGenerator:
         maintenance=True,
         maintenance_schedule=None,
         common_cause=None,
+        use_empirical_tails=True,
     ):
         self.detectors = list(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}
@@ -156,6 +170,7 @@ class NetworkGenerator:
                     WeibullMixtureVLMC,
                     ncomponents_up=t["ncomponents_up"],
                     ncomponents_down=t["ncomponents_down"],
+                    tails=_tails_in_days(t["tails"]) if use_empirical_tails else None,
                 )
                 for name, t in self.templates.items()
             },

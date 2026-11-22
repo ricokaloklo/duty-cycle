@@ -183,3 +183,16 @@ def test_magnitude_dependent_network_segment_matches_stepwise():
         assert_same_distribution(fast[:, j], slow[:, j])
     # L1 is more susceptible than H1 with the default responses
     assert fast[:, 1].mean() < fast[:, 0].mean()
+
+
+def test_mixture_empirical_tail():
+    from duty_cycle.simulate import WeibullMixtureVLMC
+    tails = {"down": {"threshold": 0.2, "values": [0.5, 0.9], "probability": 0.1}}
+    sim = WeibullMixtureVLMC(nmax=10, ncomponents_up=1, ncomponents_down=1, tails=tails, random_seed=20)
+    sim.params = {"scale_up": 0.1, "shape_up_1": 1.0, "initial_deadtime_up": 0.0,
+                  "scale_down": 0.1, "shape_down_1": 1.0, "initial_deadtime_down": 0.0}
+    x = sim.sample_durations(_DOWN, 20000)
+    assert np.isclose(np.mean(x > 0.2), 0.1, atol=0.01)
+    assert set(np.unique(x[x > 0.2])) == {0.5, 0.9}
+    # UP has no tail: plain exponential with mean 0.1
+    assert np.isclose(sim.sample_durations(_UP, 20000).mean(), 0.1, rtol=0.05)
