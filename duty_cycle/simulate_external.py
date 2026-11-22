@@ -167,8 +167,8 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
 
         p = sigmoid(a + b_mag * (M - 6) + c_logdist * log10(d / 10^4 km))
 
-    at the arrival of the surface wave. Detectors sharing an event lose lock together,
-    which correlates the network.
+    within (-5, +60) minutes of the arrival of the surface wave (uniformly). Detectors
+    sharing an event lose lock together, which correlates the network.
 
     The default responses were fitted to O1-O4a lock losses within (-5, +60) minutes
     of the predicted surface-wave arrival (3.5 km/s) of USGS M>=5 events, against a
@@ -183,6 +183,11 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     }
     reference_distance_km = 1e4
     reference_magnitude = 6.0
+    # The lock loss happens uniformly within this window around the surface-wave arrival
+    # (the window used to fit the responses), in seconds; time_unit_seconds converts
+    # to the simulation time unit
+    arrival_lag_seconds = (-300.0, 3600.0)
+    time_unit_seconds = 86400.0
 
     def __init__(self, response=None, **kwargs):
         super().__init__(**kwargs)
@@ -209,7 +214,9 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         for name, coords in components_coords.items():
             distance_m, _, _ = gps2dist_azimuth(event["latitude"], event["longitude"], coords[0], coords[1])
             if self.rng.random() < self.loss_probability(event["mag"], distance_m / 1000, name):
-                delays[name] = int(np.round(distance_m / (self.wave_speed_km_per_dt * 1000) / self.dt))
+                travel = distance_m / (self.wave_speed_km_per_dt * 1000)
+                lag = self.rng.uniform(*self.arrival_lag_seconds) / self.time_unit_seconds
+                delays[name] = max(int(np.round((travel + lag) / self.dt)), 0)
         return delays
 
 
@@ -227,6 +234,11 @@ class ScheduledMaintenance(Simulator):
     within (-1.5, +1) h of the scheduled time on Tuesdays, which occur almost every week.
     lognormal_mu and lognormal_sigma describe the outage length in hours, from the
     scheduled start.
+
+    A schedule entry may instead give "lengths_hours", a list of observed outage lengths
+    (from the scheduled start until the detector is UP again) to resample from, which keeps
+    the rare multi-day outages that start with a maintenance; and "skip_probability", the
+    fraction of weeks without maintenance.
     """
     param_names = []
     param_labels = []
@@ -275,7 +287,12 @@ class ScheduledMaintenance(Simulator):
             s = self.schedule[name]
             # Include a window that started up to a day before step 0 and may still be running
             starts_gps = weekly_local_times_gps(s["timezone"], s["weekday"], s["hour"], self.start_gps - 86400, gps_end)
-            lengths_s = 3600 * np.exp(s["lognormal_mu"] + s["lognormal_sigma"] * self.rng.standard_normal(len(starts_gps)))
+            if s.get("lengths_hours") is not None:
+                lengths_s = 3600 * self.rng.choice(np.asarray(s["lengths_hours"], dtype=float), size=len(starts_gps))
+            else:
+                lengths_s = 3600 * np.exp(s["lognormal_mu"] + s["lognormal_sigma"] * self.rng.standard_normal(len(starts_gps)))
+            skip = self.rng.random(len(starts_gps)) < s.get("skip_probability", 0.0)
+            starts_gps, lengths_s = starts_gps[~skip], lengths_s[~skip]
             start_steps = np.floor((starts_gps - self.start_gps) / step_seconds).astype(np.int64)
             end_steps = np.ceil((starts_gps + lengths_s - self.start_gps) / step_seconds).astype(np.int64)
             intervals[name] = [

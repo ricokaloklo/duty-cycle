@@ -43,8 +43,10 @@ from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordin
 FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
 # M>=5 events per day in the bundled 2025 USGS catalog
 DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
-# Excess rate of H1-L1 coincident lock losses in O1-O4a (0.20-0.26 per day)
-DEFAULT_COMMON_CAUSE_RATE_PER_DAY = 0.22
+# Rate of shocks hitting both H1 and L1. The excess of observed coincident lock losses is
+# 0.20-0.26 per day in O1-O4a, but a shock only shows up as a coincidence when both
+# detectors are UP (52-66% of the time), so the underlying rate is ~0.34-0.43 per day.
+DEFAULT_COMMON_CAUSE_RATE_PER_DAY = 0.38
 
 
 def available_templates():
@@ -106,11 +108,13 @@ class NetworkGenerator:
     maintenance : bool, optional
         Include scheduled weekly maintenance. By default True.
     maintenance_schedule : dict or None, optional
-        Detector name -> dict(timezone, weekday, hour, lognormal_mu, lognormal_sigma), for
-        detectors without a default schedule; a detector mapped to None has no maintenance.
+        Detector name -> dict(timezone, weekday, hour, lognormal_mu, lognormal_sigma) or with
+        lengths_hours (observed outage lengths to resample) and skip_probability, for detectors
+        without a default schedule; a detector mapped to None has no maintenance. A detector
+        using its own template (e.g. "H1": "o4a_H1") resamples that run's observed outages.
     common_cause : dict or None, optional
         {"rate_per_day": float, "hit_probability": {name: p}}. By default shocks at
-        0.22 per day hitting both H1 and L1 when both are present; pass {} to disable.
+        0.38 per day hitting both H1 and L1 when both are present; pass {} to disable.
     """
     def __init__(
         self,
@@ -163,7 +167,12 @@ class NetworkGenerator:
                 MagnitudeDependentTeleseismicActivity, response=earthquake_response
             )
             disturbed["earthquakes"] = self.detectors
-        schedule = dict(ScheduledMaintenance.default_schedule)
+        schedule = {name: dict(entry) for name, entry in ScheduledMaintenance.default_schedule.items()}
+        # A detector running on its own template resamples that run's observed maintenance outages
+        observed = json.load(open(FIT_DIR / "maintenance.json")) if (FIT_DIR / "maintenance.json").exists() else {}
+        for name, template in templates.items():
+            if template.endswith(f"_{name}") and template in observed and name in schedule:
+                schedule[name].update(observed[template])
         if maintenance_schedule is not None:
             schedule.update(maintenance_schedule)
         maintained = [d for d in self.detectors if schedule.get(d) is not None]

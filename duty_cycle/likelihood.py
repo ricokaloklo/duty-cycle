@@ -32,12 +32,20 @@ class SegmentData:
         Durations of segments whose end was observed.
     up_censored, down_censored : np.ndarray
         Durations observed so far of segments still running at the end of an observation.
+    up_external_hazard : np.ndarray
+        For each complete UP segment, the hazard rate (per unit time) of an external,
+        competing cause of lock loss (e.g. earthquakes) at the moment it ended; zeros by
+        default. See segment_log_likelihood.
     """
-    def __init__(self, up=(), down=(), up_censored=(), down_censored=()):
+    def __init__(self, up=(), down=(), up_censored=(), down_censored=(), up_external_hazard=None):
         self.up = np.asarray(up, dtype=float)
         self.down = np.asarray(down, dtype=float)
         self.up_censored = np.asarray(up_censored, dtype=float)
         self.down_censored = np.asarray(down_censored, dtype=float)
+        if up_external_hazard is None:
+            up_external_hazard = np.zeros(len(self.up))
+        self.up_external_hazard = np.asarray(up_external_hazard, dtype=float)
+        assert len(self.up_external_hazard) == len(self.up), "one external hazard per complete UP segment"
 
     def __repr__(self):
         return (
@@ -53,6 +61,7 @@ class SegmentData:
         return SegmentData(
             self.up * factor, self.down * factor,
             self.up_censored * factor, self.down_censored * factor,
+            up_external_hazard=self.up_external_hazard / factor,
         )
 
     @classmethod
@@ -64,6 +73,7 @@ class SegmentData:
             np.concatenate([d.down for d in datasets]),
             np.concatenate([d.up_censored for d in datasets]),
             np.concatenate([d.down_censored for d in datasets]),
+            up_external_hazard=np.concatenate([d.up_external_hazard for d in datasets]),
         )
 
     @classmethod
@@ -120,7 +130,7 @@ class SegmentData:
 
     @classmethod
     def from_up_segments(cls, starts, ends, run_start=None, run_end=None, min_gap=0.0, interruptions=None,
-                         censor_windows=None):
+                         censor_windows=None, external_hazard=None):
         """
         Extract segment durations from a list of UP segments, e.g. GWOSC timelines.
 
@@ -146,6 +156,10 @@ class SegmentData:
             Windows [a, b] in which an UP segment ending is attributed to another cause
             (a competing risk, e.g. a shock shared with another detector): such UP
             segments are right-censored, while the following DOWN segment is kept.
+        external_hazard : callable or None, optional
+            Function of time returning the hazard rate (per unit of the input times) of a
+            competing external cause of lock loss, e.g. earthquakes; evaluated at the end
+            of every complete UP segment.
 
         Returns
         -------
@@ -195,9 +209,11 @@ class SegmentData:
             # A single segment spanning the whole run: nothing but a censored, left-truncated duration
             return cls()
         complete, cens = keep & ~censored, keep & censored
+        up_ends = seg_end[complete & seg_up]
         return cls(
             up=durations[complete & seg_up], down=durations[complete & ~seg_up],
             up_censored=durations[cens & seg_up], down_censored=durations[cens & ~seg_up],
+            up_external_hazard=None if external_hazard is None else np.asarray(external_hazard(up_ends), dtype=float),
         )
 
 
@@ -243,9 +259,14 @@ def _durations_to_steps(durations, dt):
     return steps
 
 
-def segment_log_likelihood(durations, censored_durations, logsf, logpdf, dt=None):
+def segment_log_likelihood(durations, censored_durations, logsf, logpdf, dt=None, external_hazard=None):
     """
     Log-likelihood of independent segment durations of one state.
+
+    With an external, competing cause of segment ends (hazard rate h_ext(t), independent of
+    the segment's age), a complete segment of duration d ending at time t contributes
+    S(d) (h(d) + h_ext(t)) = f(d) + S(d) h_ext(t), and a censored one S(d) exp(-int h_ext);
+    the latter factor does not depend on the duration model and is omitted.
 
     Parameters
     ----------
@@ -257,11 +278,19 @@ def segment_log_likelihood(durations, censored_durations, logsf, logpdf, dt=None
         log survival function and log density of the duration distribution.
     dt : float or None, optional
         If given, use the discrete distribution of segment lengths in steps of dt.
+    external_hazard : array_like or None, optional
+        h_ext at the end of each complete segment (continuous likelihood only).
 
     Returns
     -------
     log_likelihood : float
     """
+    if external_hazard is not None and np.any(np.asarray(external_hazard) > 0):
+        if dt is not None:
+            raise NotImplementedError("external hazards are only supported by the continuous likelihood")
+        with np.errstate(divide="ignore"):
+            terms = np.logaddexp(logpdf(durations), logsf(durations) + np.log(external_hazard))
+        return np.sum(terms) + np.sum(logsf(censored_durations))
     if dt is None:
         return np.sum(logpdf(durations)) + np.sum(logsf(censored_durations))
     steps = _durations_to_steps(np.asarray(durations, dtype=float), dt)
@@ -299,15 +328,15 @@ def independent_segments_log_likelihood(model, params, data, dt=None):
         params = dict(zip(model.param_names, params))
     model.params = params
     total = 0.0
-    for state, complete, censored in (
-        (_UP, data.up, data.up_censored),
-        (_DOWN, data.down, data.down_censored),
+    for state, complete, censored, h_ext in (
+        (_UP, data.up, data.up_censored, data.up_external_hazard),
+        (_DOWN, data.down, data.down_censored, None),
     ):
         try:
             dist = model.duration_distribution(state)
         except ValueError:
             return -np.inf
-        total += segment_log_likelihood(complete, censored, dist.logsf, dist.logpdf, dt=dt)
+        total += segment_log_likelihood(complete, censored, dist.logsf, dist.logpdf, dt=dt, external_hazard=h_ext)
     return float(total)
 
 

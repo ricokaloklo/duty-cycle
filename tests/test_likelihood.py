@@ -219,3 +219,27 @@ def test_common_cause_hits_both_detectors():
     assert abs(len(lh) - len(events)) <= 2 and abs(len(ll) - len(events)) <= 2
     # Each H1 loss has an L1 loss within the maximum delay (600 s = 10 one-minute steps)
     assert all(np.min(np.abs(ll - t)) <= 10 for t in lh)
+
+
+def test_external_competing_hazard_recovers_natural_parameters():
+    rng = np.random.default_rng(19)
+    lam, k, h_ext = 2.0, 1.5, 0.3
+    natural = lam * rng.standard_exponential(4000) ** (1 / k)
+    external = rng.exponential(1 / h_ext, 4000)
+    d = np.minimum(natural, external)
+    data = SegmentData(up=d, down=[1.0], up_external_hazard=np.full(len(d), h_ext))
+    naive = SegmentData(up=d, down=[1.0])
+
+    def fit(dd):
+        nll = lambda x: -independent_segments_log_likelihood(
+            WeibullVLMC(nmax=1), [np.exp(x[0]), np.exp(x[1]), 0.0, 1.0, 1.0, 0.0], dd)
+        return np.exp(optimize.minimize(nll, [0.0, 0.0], method="Nelder-Mead").x)
+
+    np.testing.assert_allclose(fit(data), [lam, k], rtol=0.06)
+    assert fit(naive)[0] < 0.8 * lam  # ignoring the competing cause shortens the natural locks
+
+
+def test_external_hazard_survives_scaling_and_from_up_segments():
+    data = SegmentData.from_up_segments([10, 40, 70], [30, 60, 100], 0, 100, external_hazard=lambda t: 0.01 * t)
+    np.testing.assert_allclose(data.up_external_hazard, [0.3, 0.6])
+    np.testing.assert_allclose(data.scaled(0.5).up_external_hazard, [0.6, 1.2])
