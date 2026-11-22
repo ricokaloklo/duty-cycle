@@ -78,5 +78,29 @@ Measured on the GWOSC timelines in `duty_cycle/data` (analysis scripts are kept 
 - **Common-cause losses.** H1 and L1 lose lock within 10 minutes of each other ~0.2 times per day more
   often than chance in every run, even keeping time of day and week; earthquakes explain a minority.
 
-Known limitations: consecutive lock durations are positively correlated (slow drifts in detector
-condition) and the lock-loss rate depends on the time of day; neither is modelled yet.
+## How well it reproduces real runs
+
+Fifty simulated O3a, O3b and O4a runs (each detector on its own template, the run's own USGS
+catalog, 10 s resolution) against the real timelines; real value, then simulated median [5%, 95%]:
+
+| Statistic | O3a | O3b | O4a |
+| --- | --- | --- | --- |
+| H1 duty factor | 0.710 / 0.740 [0.714, 0.760] | 0.784 / 0.777 [0.740, 0.810] | 0.653 / 0.681 [0.659, 0.711] |
+| L1 duty factor | 0.756 / 0.780 [0.749, 0.804] | 0.772 / 0.796 [0.765, 0.821] | 0.667 / 0.708 [0.667, 0.741] |
+| H1&L1 both UP | 0.584 / 0.603 [0.571, 0.629] | 0.655 / 0.646 [0.598, 0.678] | 0.517 / 0.503 [0.480, 0.542] |
+| >= 2 detectors UP | 0.817 / 0.844 [0.826, 0.857] | 0.847 / 0.862 [0.839, 0.878] | (H1, L1 only) |
+| H1-L1 coincident losses (excess) | 43 / 45 [31, 56] | 39 / 34 [22, 49] | 62 / 61 [44, 75] |
+| H1 UP segments | 545 / 571 [528, 622] | 414 / 422 [378, 462] | 823 / 855 [795, 910] |
+| L1 UP segments | 535 / 568 [519, 630] | 352 / 399 [361, 443] | 568 / 673 [624, 722] |
+| L1 weekly duty-factor std | 0.123 / 0.064 [0.046, 0.093] | 0.113 / 0.071 [0.051, 0.096] | 0.180 / 0.098 [0.083, 0.124] |
+
+Known limitations:
+
+- Duty factors come out 1-4 points high and the time with no detector UP too low (0.02 vs 0.03):
+  correlated bad stretches are missing.
+- Week-to-week variability is too low for L1 and O4a H1. Consecutive lock durations are positively
+  correlated (slow drifts in detector condition), which a renewal model cannot produce.
+- The lock-loss rate depends on the time of day and is lower at weekends; only the scheduled
+  maintenance is modelled.
+- The earthquake response is pooled over O1-O4a and over-predicts H1 in O3, when H1 had become less
+  sensitive to earthquakes.
