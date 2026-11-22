@@ -2,7 +2,7 @@ import numpy as np
 
 from . import _UP, _DOWN, _UNDEF
 from .simulate import Simulator
-from .simulate_external import GlobalExternalDisturbance
+from .simulate_external import GlobalExternalDisturbance, ScheduledMaintenance
 
 class NetworkSimulator(Simulator):
     sep_char: str = '^'
@@ -290,27 +290,34 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                     forced[name].extend(event_idxs.tolist())
         return {name: np.unique(np.asarray(steps, dtype=np.int64)) for name, steps in forced.items()}
 
-    def _simulate_component_with_forcing(self, component, initial_state, forced_steps):
+    def _simulate_component_with_forcing(self, component, initial_state, forced_steps, forced_intervals=()):
         """
-        Draw the segments of one component, starting a fresh DOWN segment at every forced step.
+        Draw the segments of one component, subject to external forcing.
 
-        This reproduces the step-wise rule: a forced step always begins a new DOWN segment,
-        cutting short the current segment (and restarting the clock if it was already DOWN).
+        A forced step (e.g. an earthquake) always begins a new DOWN segment, cutting short
+        the current segment (and restarting the clock if it was already DOWN), as in the
+        step-wise simulation. A forced interval (start, end) (e.g. maintenance) holds the
+        component DOWN over [start, end) and then starts a fresh UP segment. Forced steps
+        falling inside a forced interval have no effect.
         """
-        if len(forced_steps) == 0:
+        events = [(int(f), int(f), _DOWN) for f in forced_steps]
+        events += [(int(a), int(b), _UP) for a, b in forced_intervals]
+        if len(events) == 0:
             states, lengths = component.simulate_segment_lengths(initial_state, self.nmax)
             return np.repeat(states, lengths)
+        events.sort()
 
         output = np.empty(self.nmax, dtype=int)
         t, state, j = 0, initial_state, 0
         while t < self.nmax:
             end = t + int(component.sample_segment_lengths(state, 1)[0])
-            while j < len(forced_steps) and forced_steps[j] <= t:
+            while j < len(events) and events[j][0] <= t:
                 j += 1
-            if j < len(forced_steps) and forced_steps[j] <= end:
-                f = forced_steps[j]
+            if j < len(events) and events[j][0] <= end:
+                f, hold_end, next_state = events[j]
                 output[t:f] = state
-                t, state = f, _DOWN
+                output[f:min(hold_end, self.nmax)] = _DOWN
+                t, state = max(hold_end, f), next_state
             else:
                 output[t:min(end, self.nmax)] = state
                 t, state = end, (_DOWN if state == _UP else _UP)
@@ -319,14 +326,26 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
     def _simulate_segments(self, initial_state_dict):
         """Event-driven equivalent of _simulate: draws whole segments instead of single steps."""
         output = {}
+        intervals = {name: [] for name in self.components}
         for name, disturbance in self.disturbances.items():
+            if isinstance(disturbance, ScheduledMaintenance):
+                series = np.full(self.nmax, _DOWN)
+                for component_name, windows in disturbance.forced_intervals(self.disturbed_components.get(name, [])).items():
+                    intervals[component_name] += windows
+                    for a, b in windows:
+                        series[a:b] = _UP
+                output[name] = series
+                continue
             initial_state = initial_state_dict[name]
             if initial_state is None:
                 initial_state = disturbance.default_initial_state
             states, lengths = disturbance.simulate_segment_lengths(initial_state, self.nmax)
             output[name] = np.repeat(states, lengths)
 
-        forced = self._forced_down_steps(output)
+        forced = self._forced_down_steps(
+            {name: series for name, series in output.items()
+             if not isinstance(self.disturbances[name], ScheduledMaintenance)}
+        )
 
         for name, component in self.components.items():
             initial_state = initial_state_dict[name]
@@ -334,7 +353,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                 initial_state = component.default_initial_state
             if initial_state not in (_UP, _DOWN):
                 raise ValueError(f"initial state must be either _UP or _DOWN for {name}")
-            output[name] = self._simulate_component_with_forcing(component, initial_state, forced[name])
+            output[name] = self._simulate_component_with_forcing(component, initial_state, forced[name], intervals[name])
 
         # Keep the same key order as the step-wise simulation
         return {name: output[name] for name in list(self.components) + list(self.disturbances)}
@@ -398,4 +417,6 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         )
         if method == "segment" and not resuming:
             return self._simulate_segments(kwargs_dict['initial_state_dict'])
+        if any(isinstance(d, ScheduledMaintenance) for d in self.disturbances.values()):
+            raise NotImplementedError("ScheduledMaintenance is only supported by the segment-wise simulation")
         return self._simulate(**kwargs_dict)

@@ -3,7 +3,7 @@ import pandas as pd
 from obspy.geodetics import gps2dist_azimuth
 
 from . import _UP, _DOWN, _UNDEF
-from .simulate import MemorylessMarkovChain
+from .simulate import MemorylessMarkovChain, Simulator
 from .utils import load_earthquake_catalog
 
 class LocalExternalDisturbance:
@@ -211,3 +211,75 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
             if self.rng.random() < self.loss_probability(event["mag"], distance_m / 1000, name):
                 delays[name] = int(np.round(distance_m / (self.wave_speed_km_per_dt * 1000) / self.dt))
         return delays
+
+
+class ScheduledMaintenance(Simulator):
+    """
+    Weekly scheduled downtime at fixed local times, e.g. the Tuesday maintenance at LIGO.
+
+    Every week, at the scheduled local time of each site, the detector is forced DOWN for
+    an outage whose length (scheduled maintenance plus relocking) is drawn from a
+    lognormal distribution; a fresh UP segment starts when it ends. The schedule needs an
+    absolute start time: set start_gps (GPS time of step 0) and time_unit_seconds (the
+    length of one unit of the simulation duration, by default a day) before simulating.
+
+    The defaults were measured from the O3a, O3b and O4a timelines: outages starting
+    within (-1.5, +1) h of the scheduled time on Tuesdays, which occur almost every week.
+    lognormal_mu and lognormal_sigma describe the outage length in hours, from the
+    scheduled start.
+    """
+    param_names = []
+    param_labels = []
+    truncate_output = False
+    default_initial_state = _DOWN
+
+    default_schedule = {
+        "H1": dict(timezone="America/Los_Angeles", weekday=1, hour=7.75, lognormal_mu=2.106, lognormal_sigma=0.252),
+        "L1": dict(timezone="America/Chicago", weekday=1, hour=9.0, lognormal_mu=1.903, lognormal_sigma=0.395),
+        "V1": dict(timezone="Europe/Rome", weekday=1, hour=7.25, lognormal_mu=1.941, lognormal_sigma=0.468),
+    }
+
+    def __init__(self, nmax, schedule=None, start_gps=None, time_unit_seconds=86400.0, **kwargs):
+        super().__init__(nmax, **kwargs)
+        self.schedule = dict(self.default_schedule)
+        if schedule is not None:
+            self.schedule.update(schedule)
+        self.start_gps = start_gps
+        self.time_unit_seconds = time_unit_seconds
+
+    def simulate_duty_cycle(self, simulation_params=()):
+        raise NotImplementedError("ScheduledMaintenance only acts through a NetworkSimulator")
+
+    def forced_intervals(self, component_names):
+        """
+        Draw the maintenance outages of each component.
+
+        Parameters
+        ----------
+        component_names : iterable of str
+
+        Returns
+        -------
+        intervals : dict
+            Component name -> list of (start_step, end_step) during which it is forced DOWN.
+        """
+        from .utils import weekly_local_times_gps
+        if self.start_gps is None:
+            raise ValueError("Set start_gps (GPS time of step 0) before simulating ScheduledMaintenance")
+        step_seconds = self.dt * self.time_unit_seconds
+        gps_end = self.start_gps + self.nmax * step_seconds
+        intervals = {}
+        for name in component_names:
+            if name not in self.schedule:
+                raise KeyError(f"No maintenance schedule for {name}; pass schedule={{'{name}': dict(...)}}")
+            s = self.schedule[name]
+            # Include a window that started up to a day before step 0 and may still be running
+            starts_gps = weekly_local_times_gps(s["timezone"], s["weekday"], s["hour"], self.start_gps - 86400, gps_end)
+            lengths_s = 3600 * np.exp(s["lognormal_mu"] + s["lognormal_sigma"] * self.rng.standard_normal(len(starts_gps)))
+            start_steps = np.floor((starts_gps - self.start_gps) / step_seconds).astype(np.int64)
+            end_steps = np.ceil((starts_gps + lengths_s - self.start_gps) / step_seconds).astype(np.int64)
+            intervals[name] = [
+                (max(int(a), 0), min(int(b), self.nmax))
+                for a, b in zip(start_steps, end_steps) if b > 0 and a < self.nmax
+            ]
+        return intervals

@@ -268,3 +268,59 @@ def load_timeline(run, detector):
     assert np.all(starts[1:] >= ends[:-1]), "segments must be sorted and non-overlapping"
     assert starts[0] >= run_start and ends[-1] <= run_end, "segments must lie within the observing run"
     return starts, ends, run_start, run_end
+
+def _gps_epoch():
+    import datetime as dtm
+    return dtm.datetime(1980, 1, 6, tzinfo=dtm.timezone.utc)
+
+def gps_leap_seconds(gps):
+    """GPS - UTC offset in seconds (valid from 2012 onwards)."""
+    # Leap seconds inserted at 2012-07-01, 2015-07-01 and 2017-01-01 (GPS times below)
+    return 15 + int(gps >= 1025136015) + int(gps >= 1119744016) + int(gps >= 1167264017)
+
+def gps_to_datetime(gps, timezone="UTC"):
+    """Convert a GPS time to an aware datetime in the given IANA time zone."""
+    import datetime as dtm
+    from zoneinfo import ZoneInfo
+    utc = _gps_epoch() + dtm.timedelta(seconds=float(gps) - gps_leap_seconds(gps))
+    return utc.astimezone(ZoneInfo(timezone))
+
+def datetime_to_gps(when):
+    """Convert an aware datetime to GPS time."""
+    import datetime as dtm
+    seconds = (when.astimezone(dtm.timezone.utc) - _gps_epoch()).total_seconds()
+    return seconds + gps_leap_seconds(seconds + 18)
+
+def weekly_local_times_gps(timezone, weekday, hour, gps_start, gps_end):
+    """
+    GPS times of every occurrence of a weekly local time within [gps_start, gps_end).
+
+    Parameters
+    ----------
+    timezone : str
+        IANA time zone, e.g. "America/Los_Angeles". Daylight saving time is followed.
+    weekday : int
+        Monday = 0, ..., Sunday = 6.
+    hour : float
+        Local time of day in hours, e.g. 7.75 for 07:45.
+    gps_start, gps_end : float
+
+    Returns
+    -------
+    times : np.ndarray
+    """
+    import datetime as dtm
+    start = gps_to_datetime(gps_start, timezone)
+    day = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    day += dtm.timedelta(days=(weekday - day.weekday()) % 7)
+    times = []
+    while True:
+        # Build the wall-clock time on that date, then let zoneinfo pick the UTC offset
+        naive = dtm.datetime(day.year, day.month, day.day) + dtm.timedelta(hours=hour)
+        t = datetime_to_gps(naive.replace(tzinfo=day.tzinfo))
+        if t >= gps_end:
+            break
+        if t >= gps_start:
+            times.append(t)
+        day = (dtm.datetime(day.year, day.month, day.day) + dtm.timedelta(days=7)).replace(tzinfo=day.tzinfo)
+    return np.array(times)

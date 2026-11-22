@@ -156,3 +156,40 @@ def test_invalid_mixture_params_give_minus_inf():
     bad = dict(MIXTURE_PARAMS, scale_ratio_up_2=0.5)
     data = SegmentData(up=[0.1], down=[0.2])
     assert independent_segments_log_likelihood(sim, bad, data) == -np.inf
+
+
+def test_from_up_segments_interruptions():
+    # Run [0, 100): DOWN [0,10), UP [10,30), DOWN [30,40), UP [40,60), DOWN [60,70), UP [70,100)
+    starts, ends = [10, 40, 70], [30, 60, 100]
+    plain = SegmentData.from_up_segments(starts, ends, 0, 100)
+    np.testing.assert_array_equal(plain.up, [20, 20])
+    np.testing.assert_array_equal(plain.down, [10, 10])
+    np.testing.assert_array_equal(plain.up_censored, [30])
+    # Maintenance window [58, 65]: the UP ending at 60 is censored, the DOWN [60,70) dropped
+    data = SegmentData.from_up_segments(starts, ends, 0, 100, interruptions=[(58, 65)])
+    np.testing.assert_array_equal(data.up, [20])
+    np.testing.assert_array_equal(np.sort(data.up_censored), [20, 30])
+    np.testing.assert_array_equal(data.down, [10])
+
+
+def test_scheduled_maintenance_in_network():
+    from duty_cycle.simulate_network import IndependentUpDownSegmentsNetworkSimulator
+    from duty_cycle.simulate_external import ScheduledMaintenance
+    from duty_cycle.utils import detector_coordinates, gps_to_datetime
+    from duty_cycle import _DOWN
+    nmax = 28 * 24 * 60  # four weeks at one-minute steps, time unit = day
+    net = IndependentUpDownSegmentsNetworkSimulator(nmax=nmax, duration=28.0, truncate_output=False, random_seed=17)
+    net.initialize_network(components={"H1": WeibullVLMC}, components_coords=detector_coordinates)
+    net.initialize_disturbances(disturbances={"maint": ScheduledMaintenance}, disturbed_components={"maint": ["H1"]})
+    net.disturbances["maint"].start_gps = 1368195220  # O4a start
+    # Long locks and fast relocks, so that the maintenance dominates the downtime
+    out = net.simulate_duty_cycle([100.0, 1.0, 0.0, 0.01, 1.0, 0.0])
+    h1 = out["H1"]
+    for k in range(nmax):
+        lt = gps_to_datetime(1368195220 + 60 * k, "America/Los_Angeles")
+        if lt.weekday() == 1 and lt.hour == 8:
+            assert h1[k] == _DOWN
+    # Outside maintenance it is almost always UP
+    assert np.mean(h1 == _DOWN) < 0.1
+    with pytest.raises(NotImplementedError):
+        net.simulate_duty_cycle([100.0, 1.0, 0.0, 0.01, 1.0, 0.0], method="stepwise")

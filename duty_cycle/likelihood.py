@@ -119,7 +119,7 @@ class SegmentData:
         return data
 
     @classmethod
-    def from_up_segments(cls, starts, ends, run_start=None, run_end=None, min_gap=0.0):
+    def from_up_segments(cls, starts, ends, run_start=None, run_end=None, min_gap=0.0, interruptions=None):
         """
         Extract segment durations from a list of UP segments, e.g. GWOSC timelines.
 
@@ -136,6 +136,11 @@ class SegmentData:
         min_gap : float, optional
             Gaps shorter than this are bridged (the adjacent UP segments are merged),
             e.g. to ignore short data-quality dropouts. By default 0 (keep all gaps).
+        interruptions : array_like of shape (n, 2) or None, optional
+            Windows [a, b] of externally scheduled downtime (e.g. maintenance). An UP
+            segment ending inside a window was ended by it, so it is right-censored; a DOWN
+            segment overlapping a window is dropped, since its length is set by the
+            interruption rather than by the DOWN duration distribution.
 
         Returns
         -------
@@ -152,34 +157,39 @@ class SegmentData:
         if run_end is None:
             run_end = ends[-1]
 
-        # Alternating list of (duration, is_up), from run_start to run_end
-        boundaries = [run_start]
-        states = []
-        if starts[0] > run_start:
-            boundaries.append(starts[0])
-            states.append(False)
+        # All segments from run_start to run_end, as (start, end, is_up)
+        seg_start = [run_start] if starts[0] > run_start else []
+        seg_end = [starts[0]] if starts[0] > run_start else []
+        seg_up = [False] if starts[0] > run_start else []
         for i in range(len(starts)):
             if i > 0:
-                boundaries.append(starts[i])
-                states.append(False)
-            boundaries.append(ends[i])
-            states.append(True)
+                seg_start.append(ends[i - 1]); seg_end.append(starts[i]); seg_up.append(False)
+            seg_start.append(starts[i]); seg_end.append(ends[i]); seg_up.append(True)
         if ends[-1] < run_end:
-            boundaries.append(run_end)
-            states.append(False)
-        durations = np.diff(boundaries)
-        states = np.asarray(states, dtype=bool)
+            seg_start.append(ends[-1]); seg_end.append(run_end); seg_up.append(False)
+        seg_start, seg_end, seg_up = map(np.asarray, (seg_start, seg_end, seg_up))
+        durations = seg_end - seg_start
+
+        censored = np.zeros(len(durations), dtype=bool)
+        censored[-1] = True
+        keep = np.ones(len(durations), dtype=bool)
+        keep[0] = False  # left-truncated
+        if interruptions is not None and len(interruptions) > 0:
+            windows = np.asarray(interruptions, dtype=float).reshape(-1, 2)
+            for a, b in windows:
+                ended_inside = seg_up & (seg_end >= a) & (seg_end <= b)
+                censored |= ended_inside
+                overlapping_down = ~seg_up & (seg_start < b) & (seg_end > a)
+                keep &= ~overlapping_down
 
         if len(durations) < 2:
             # A single segment spanning the whole run: nothing but a censored, left-truncated duration
             return cls()
-        inner_durations, inner_states = durations[1:-1], states[1:-1]
-        data = cls(up=inner_durations[inner_states], down=inner_durations[~inner_states])
-        if states[-1]:
-            data.up_censored = np.array([durations[-1]])
-        else:
-            data.down_censored = np.array([durations[-1]])
-        return data
+        complete, cens = keep & ~censored, keep & censored
+        return cls(
+            up=durations[complete & seg_up], down=durations[complete & ~seg_up],
+            up_censored=durations[cens & seg_up], down_censored=durations[cens & ~seg_up],
+        )
 
 
 def shifted_weibull_logsf(t, scale, shape, t_dead):
