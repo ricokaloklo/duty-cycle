@@ -153,13 +153,11 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
 
             # Check if the disturbance is GlobalExternalDisturbance
             if isinstance(self.disturbances[disturbance_name], GlobalExternalDisturbance):
-                # Compute the time delays for each component
-                origin_coords = self.disturbances[disturbance_name].sample_origin_coords_from_file()
-                time_delay_steps = self.disturbances[disturbance_name].compute_time_delay_steps(
-                    (origin_coords["latitude"], origin_coords["longitude"]),
+                # Which components the event knocks down, and after how many steps
+                time_delay_steps = self.disturbances[disturbance_name].event_effects(
                     {comp_name: (self.components_coords[comp_name]["latitude"], self.components_coords[comp_name]["longitude"]) for comp_name in component_names},
                 )
-                for component_name in component_names:
+                for component_name in time_delay_steps:
                     # Check for index out-of-bounds error
                     if idx + time_delay_steps[component_name] < self.nmax:
                         output[component_name][idx + time_delay_steps[component_name]] = _DOWN
@@ -283,12 +281,8 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                     for name in component_names
                 }
                 for idx in event_idxs:
-                    origin_coords = disturbance.sample_origin_coords_from_file()
-                    time_delay_steps = disturbance.compute_time_delay_steps(
-                        (origin_coords["latitude"], origin_coords["longitude"]),
-                        component_coords,
-                    )
-                    for name in component_names:
+                    time_delay_steps = disturbance.event_effects(component_coords)
+                    for name in time_delay_steps:
                         if idx + time_delay_steps[name] < self.nmax:
                             forced[name].append(idx + time_delay_steps[name])
             else:

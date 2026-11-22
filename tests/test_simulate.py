@@ -142,3 +142,44 @@ def test_network_rng_is_shared():
     assert net.disturbances["teleseismic"].rng is net.rng
     net.set_rng(9)
     assert net.components["L1"].rng is net.rng
+
+
+from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity
+
+
+def test_loss_probability_monotonic_and_missing_site():
+    eq = MagnitudeDependentTeleseismicActivity(nmax=10, random_seed=12)
+    p = eq.loss_probability(np.array([5.0, 6.0, 7.0]), 1e4, "L1")
+    assert np.all(np.diff(p) > 0)
+    assert eq.loss_probability(6.0, 3e3, "H1") > eq.loss_probability(6.0, 1e4, "H1")
+    with pytest.raises(KeyError, match="I1"):
+        eq.loss_probability(6.0, 1e4, "I1")
+    eq2 = MagnitudeDependentTeleseismicActivity(nmax=10, response={"I1": (0.0, 3.0, -5.0)})
+    assert np.isclose(eq2.loss_probability(6.0, 1e4, "I1"), 0.5)
+
+
+def test_magnitude_dependent_network_segment_matches_stepwise():
+    def make(seed):
+        net = IndependentUpDownSegmentsNetworkSimulator(nmax=600, truncate_output=False, random_seed=seed)
+        net.initialize_network(
+            components={"H1": WeibullVLMC, "L1": WeibullVLMC},
+            components_coords=detector_coordinates,
+        )
+        net.initialize_disturbances(
+            disturbances={"eq": MagnitudeDependentTeleseismicActivity},
+            disturbed_components={"eq": ["H1", "L1"]},
+        )
+        net.disturbances["eq"].wave_speed_km_per_dt = 3.5 * 86400
+        return net
+    params = [0.5, 1.5, 0.0, 0.01, 1.0, 0.002] * 2 + [60.0]
+    net = make(13)
+
+    def summaries(outs):
+        return np.array([[np.mean(o["H1"] == _UP), np.mean(o["L1"] == _UP), np.sum(np.diff(o["L1"]) == -1)] for o in outs])
+
+    fast = summaries([net.simulate_duty_cycle(params) for _ in range(300)])
+    slow = summaries([net.simulate_duty_cycle(params, method="stepwise") for _ in range(300)])
+    for j in range(fast.shape[1]):
+        assert_same_distribution(fast[:, j], slow[:, j])
+    # L1 is more susceptible than H1 with the default responses
+    assert fast[:, 1].mean() < fast[:, 0].mean()
