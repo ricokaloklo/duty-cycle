@@ -448,31 +448,36 @@ class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDi
 
 
 
-def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, mean_down):
+def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, mean_down, external_rate=0.0):
     """
     Normalisation constants (c_u, c_d) of condition-dependent duration factors.
 
     In regime j (a combination of GOOD/BAD conditions, occupying a fraction fractions[j] of
     the time), UP and DOWN durations are multiplied by c_u up_factors[j] and c_d
-    down_factors[j]. The constants keep the detector's long-run lock-loss rate
-    1 / (mean_up + mean_down) and duty factor mean_up / (mean_up + mean_down), treating the
-    regimes as long compared with single segments.
+    down_factors[j]. The constants keep the detector's long-run lock-loss rate and duty
+    factor as without conditions, treating the regimes as long compared with single
+    segments. external_rate is the rate of forced lock losses (e.g. shocks, earthquakes),
+    which do not depend on the condition but cut locks short and start relocks that the
+    condition does scale; lock durations are treated as exponential for this.
     """
     from scipy.optimize import fsolve
     pi, g, h = (np.asarray(x, dtype=float) for x in (fractions, up_factors, down_factors))
     assert np.all(g > 0) and np.all(h > 0), "duration factors must be positive"
-    rate, duty = 1.0 / (mean_up + mean_down), mean_up / (mean_up + mean_down)
+    lam = float(external_rate)
+    effective_up = 1.0 / (1.0 / mean_up + lam)
+    rate, duty = 1.0 / (effective_up + mean_down), effective_up / (effective_up + mean_down)
 
     def equations(log_c):
         cu, cd = np.exp(log_c)
-        cycle = cu * g * mean_up + cd * h * mean_down
-        return [np.log(np.sum(pi / cycle) / rate), np.sum(pi * cu * g * mean_up / cycle) - duty]
+        up = 1.0 / (1.0 / (cu * g * mean_up) + lam)
+        cycle = up + cd * h * mean_down
+        return [np.log(np.sum(pi / cycle) / rate), np.sum(pi * up / cycle) - duty]
 
     cu, cd = np.exp(fsolve(equations, [0.0, 0.0], xtol=1e-10))
     return cu, cd
 
 
-def joint_condition_factors(conditions, series, mean_up, mean_down):
+def joint_condition_factors(conditions, series, mean_up, mean_down, external_rate=0.0):
     """
     Per-step UP and DOWN duration multipliers for a detector covered by several conditions.
 
@@ -488,6 +493,8 @@ def joint_condition_factors(conditions, series, mean_up, mean_down):
         Each condition's state per step (_UP = GOOD, _DOWN = BAD).
     mean_up, mean_down : float
         The detector's mean UP and DOWN durations.
+    external_rate : float, optional
+        Rate of forced lock losses, see normalise_condition_factors.
 
     Returns
     -------
@@ -504,7 +511,7 @@ def joint_condition_factors(conditions, series, mean_up, mean_down):
                 gu *= c.params["up_factor_bad"]
                 hd *= c.params["down_factor_bad"]
         fractions.append(f); g.append(gu); h.append(hd)
-    cu, cd = normalise_condition_factors(fractions, g, h, mean_up, mean_down)
+    cu, cd = normalise_condition_factors(fractions, g, h, mean_up, mean_down, external_rate)
     up_scale = np.full(len(series[0]), cu)
     down_scale = np.full(len(series[0]), cd)
     for c, sr in zip(conditions, series):

@@ -312,3 +312,29 @@ def test_two_conditions_preserve_rates():
         rates[n_cond] = (np.mean(losses), np.mean(duty))
     assert abs(rates[2][0] / rates[0][0] - 1) < 0.1, rates
     assert abs(rates[2][1] - rates[0][1]) < 0.02, rates
+
+
+def test_condition_with_forced_losses_keeps_duty_factor():
+    import functools
+    from duty_cycle.simulate_external import WeibullCondition, CommonCauseDisturbance
+    duty = {}
+    for with_cond in (False, True):
+        net = IndependentUpDownSegmentsNetworkSimulator(nmax=400 * 288, duration=400.0, truncate_output=False, random_seed=27)
+        net.initialize_network(components={"A": WeibullVLMC}, components_coords={"A": {"latitude": 0.0, "longitude": 0.0}})
+        dist = {"shock": functools.partial(CommonCauseDisturbance, hit_probability={"A": 1.0}, max_delay=0.0)}
+        aff = {"shock": ["A"]}
+        params = [0.3, 1.0, 0.0, 0.05, 1.0, 0.0] + [3.0]
+        if with_cond:
+            dist["c"] = WeibullCondition; aff["c"] = ["A"]
+        net.initialize_disturbances(dist, aff)
+        names = net.param_names
+        vals = dict(zip([n for n in names if not n.endswith("^c")], params))
+        vals.update({f"{k}^c": v for k, v in zip(WeibullCondition.param_names, [20.0, 1.0, 0.0, 5.0, 1.0, 0.0, 0.2, 5.0])})
+        ds = []
+        for i in range(6):
+            net.set_rng(i)
+            out = net.simulate_duty_cycle([vals[n] for n in names])
+            ds.append(np.mean(out["A"] == _UP))
+        duty[with_cond] = np.mean(ds)
+    # Without accounting for the forced losses the duty factor rises by ~0.04
+    assert abs(duty[True] - duty[False]) < 0.025, duty

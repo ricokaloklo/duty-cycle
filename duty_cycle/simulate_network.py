@@ -373,19 +373,22 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             states, lengths = disturbance.simulate_segment_lengths(initial_state, self.nmax)
             output[name] = np.repeat(states, lengths)
 
-        scales = {}
-        for component_name, conds in covering.items():
-            component = self.components[component_name]
-            up_scale, down_scale = joint_condition_factors(
-                [c for c, _ in conds], [sr for _, sr in conds],
-                component.duration_distribution(_UP).mean(), component.duration_distribution(_DOWN).mean(),
-            )
-            scales[component_name] = {"up": up_scale, "down": down_scale}
-
         forced = self._forced_down_steps(
             {name: series for name, series in output.items()
              if not isinstance(self.disturbances[name], (ScheduledDowntime, WeibullCondition))}
         )
+
+        scales = {}
+        for component_name, conds in covering.items():
+            component = self.components[component_name]
+            # Forced losses (shocks, earthquakes, shared outages) cut locks independently of the condition
+            nforced = len(forced[component_name]) + len(self._event_intervals[component_name])
+            up_scale, down_scale = joint_condition_factors(
+                [c for c, _ in conds], [sr for _, sr in conds],
+                component.duration_distribution(_UP).mean(), component.duration_distribution(_DOWN).mean(),
+                external_rate=nforced / self.duration,
+            )
+            scales[component_name] = {"up": up_scale, "down": down_scale}
 
         for name, component in self.components.items():
             initial_state = initial_state_dict[name]
