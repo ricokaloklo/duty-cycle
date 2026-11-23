@@ -42,15 +42,16 @@ from .simulate_external import (
     WeibullCondition,
 )
 from .simulate_network import IndependentUpDownSegmentsNetworkSimulator
+from .schedule import ScheduleProfile, load_scheduled_exits
 from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates, load_planned_breaks
 
 FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
 # M>=5 events per day in the bundled 2025 USGS catalog
 DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
-# Rate of shocks hitting both H1 and L1. The excess of observed coincident lock losses is
-# 0.20-0.26 per day in O1-O4a, but a shock only shows up as a coincidence when both
-# detectors are UP (52-66% of the time), so the underlying rate is ~0.34-0.43 per day.
-DEFAULT_COMMON_CAUSE_RATE_PER_DAY = 0.38
+# Lock losses of different detectors within 10 min of each other occur well beyond chance in
+# O1-O4b, but in the logbooks they are exits coordinated between the sites (calibration,
+# commissioning) or earthquakes: once those are taken out (duty_cycle.schedule, the earthquake
+# model) no excess is left, so there are no random shared shocks by default.
 
 
 def available_templates():
@@ -173,8 +174,16 @@ class NetworkGenerator:
         variability.
     common_cause : dict, list of dict or None, optional
         {"rate_per_day": float, "hit_probability": {name: p}}, or a list of such processes
-        (e.g. one per pair of detectors). By default shocks at 0.38 per day hitting both H1
-        and L1 when both are present; pass {} to disable.
+        (e.g. one per pair of detectors): random shocks that take down several detectors at
+        once. None (the default) or {} for none: in past runs, coincident lock losses were
+        coordinated exits (see scheduled_exits) or earthquakes.
+    scheduled_exits : str, list of dict, dict or None, optional
+        Scheduled exits from observing (calibration, commissioning blocks, ...; see
+        duty_cycle.schedule), which are decided rather than random: the name of a past run
+        (e.g. "o4b") for its own exits, a list of breaks as for planned_breaks, or
+        {"profile": name or schedule.ScheduleProfile, "detectors": {name: profile detector}}
+        to draw new exits for every realization (e.g. for future runs; "detectors" defaults
+        to the network's detectors that the profile knows).
     conditions : str, dict or None, optional
         The name of a calibrated preset (see available_condition_presets; e.g. "o4b": a
         condition for the whole network and one per detector, with parameters drawn from their
@@ -206,6 +215,7 @@ class NetworkGenerator:
         use_empirical_tails=True,
         planned_breaks=None,
         conditions=None,
+        scheduled_exits=None,
     ):
         self.detectors = list(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}
@@ -223,10 +233,7 @@ class NetworkGenerator:
         self.earthquake_rate_per_day = earthquake_rate_per_day
 
         if common_cause is None:
-            common_cause = (
-                {"rate_per_day": DEFAULT_COMMON_CAUSE_RATE_PER_DAY, "hit_probability": {"H1": 1.0, "L1": 1.0}}
-                if {"H1", "L1"} <= set(self.detectors) else {}
-            )
+            common_cause = {}
         if isinstance(common_cause, dict):
             common_cause = [common_cause] if common_cause else []
         self.common_cause = {
@@ -275,6 +282,24 @@ class NetworkGenerator:
         if planned_breaks:
             disturbances["planned_breaks"] = functools.partial(PlannedBreaks, breaks=planned_breaks)
             disturbed["planned_breaks"] = self.detectors
+        self.schedule_profile, self.schedule_roles = None, None
+        if scheduled_exits is not None:
+            fixed = []
+            if isinstance(scheduled_exits, str):
+                fixed = load_scheduled_exits(scheduled_exits)
+            elif isinstance(scheduled_exits, (ScheduleProfile, dict)):
+                spec = scheduled_exits if isinstance(scheduled_exits, dict) else {"profile": scheduled_exits}
+                profile = spec["profile"]
+                self.schedule_profile = profile if isinstance(profile, ScheduleProfile) else ScheduleProfile.load(profile)
+                self.schedule_roles = spec.get("detectors") or {
+                    d: d for d in self.detectors if d in self.schedule_profile.detectors}
+                unknown = set(self.schedule_roles) - set(self.detectors)
+                if unknown:
+                    raise ValueError(f"scheduled_exits maps unknown detectors {sorted(unknown)}")
+            else:
+                fixed = list(scheduled_exits)
+            disturbances["scheduled_exits"] = functools.partial(PlannedBreaks, breaks=fixed)
+            disturbed["scheduled_exits"] = self.detectors
         for name, c in self.common_cause.items():
             disturbances[name] = functools.partial(CommonCauseDisturbance, hit_probability=c["hit_probability"])
             disturbed[name] = [d for d in c["hit_probability"] if d in self.detectors]
@@ -300,7 +325,7 @@ class NetworkGenerator:
         if earthquakes:
             # Durations are in days: 3.5 km/s surface waves
             net.disturbances["earthquakes"].wave_speed_km_per_dt = 3.5 * 86400
-        for name in ("maintenance", "planned_breaks"):
+        for name in ("maintenance", "planned_breaks", "scheduled_exits"):
             if name in net.disturbances:
                 net.disturbances[name].start_gps = self.start_gps
         self.network = net
@@ -366,6 +391,9 @@ class NetworkGenerator:
         """
         rng = np.random.default_rng(seed)
         self.network.set_rng(rng)
+        if self.schedule_profile is not None:
+            self.network.disturbances["scheduled_exits"].breaks = self.schedule_profile.draw(
+                self.schedule_roles, self.start_gps, self.nmax * self.dt_seconds / 86400, rng)
         return self.network.simulate_duty_cycle(self.draw_parameters(rng, conditions))
 
     def sample_segments(self, seed=None, conditions=None):

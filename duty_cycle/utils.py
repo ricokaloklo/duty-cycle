@@ -214,6 +214,12 @@ calculate_duty_cycle = calculate_duty_factor
 convert_state_bit_timeseries_to_duty_factor_timeseries = convert_state_bit_timeseries_to_duty_cycle_timeseries
 convert_duty_factor_timeseries_to_state_bit_timeseries = convert_duty_cycle_timeseries_to_state_bit_timeseries
 
+# Timeline gaps shorter than this [s] are not lock losses (see load_timeline): a relock takes
+# ~30 min at LIGO (Buikema et al. 2020) and 25 min (median), 13 min at the quickest, at
+# Virgo in O3 (Virgo DetChar O3 paper), while shorter gaps are data dropouts or exits from
+# observing with the interferometer still locked (e.g. squeezer relocks, median 140 s at Virgo).
+LOCK_LOSS_MIN_GAP_S = 900.0
+
 # GPS (start, end) of the observing runs covered by the timeline files in data/, from the
 # GWOSC run pages. The O4a timeline file also holds a few pre-run segments from 2023-05-15
 # (released for SN2023ixf and GW230518); the run itself started on 2023-05-24 15:00 UTC.
@@ -245,7 +251,7 @@ def available_timelines():
         pairs.append((run, detector))
     return pairs
 
-def load_timeline(run, detector):
+def load_timeline(run, detector, min_gap=0.0):
     """
     Load the GWOSC science-data segments of one detector in one observing run.
 
@@ -255,6 +261,12 @@ def load_timeline(run, detector):
         Observing run, e.g. "o3a" (case-insensitive).
     detector : str
         Detector name, e.g. "H1".
+    min_gap : float, optional
+        Gaps shorter than this [s] are bridged (the adjacent UP segments are merged). No
+        interferometer relocks within 15 min, so shorter gaps are data dropouts or exits
+        from observing with the interferometer still locked, not lock losses; the shipped
+        templates were fitted with min_gap=LOCK_LOSS_MIN_GAP_S. By default 0 (the timeline
+        as published).
 
     Returns
     -------
@@ -275,6 +287,9 @@ def load_timeline(run, detector):
     assert np.all(ends > starts), "segments must have positive duration"
     assert np.all(starts[1:] >= ends[:-1]), "segments must be sorted and non-overlapping"
     assert starts[0] >= run_start and ends[-1] <= run_end, "segments must lie within the observing run"
+    if min_gap > 0 and len(starts) > 1:
+        keep = starts[1:] - ends[:-1] >= min_gap
+        starts, ends = np.r_[starts[0], starts[1:][keep]], np.r_[ends[:-1][keep], ends[-1]]
     return starts, ends, run_start, run_end
 
 def _gps_epoch():

@@ -30,7 +30,7 @@ def test_generator_past_network(fake_templates):
     assert generate.available_templates() == ["fake_X1"]
     gen = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220,
                                     duration_days=14, dt_seconds=60)
-    assert set(gen.network.disturbances) == {"earthquakes", "maintenance", "common_cause"}
+    assert set(gen.network.disturbances) == {"earthquakes", "maintenance"}
     a = gen.sample(seed=3)
     b = gen.sample(seed=3)
     np.testing.assert_array_equal(a["H1"], b["H1"])

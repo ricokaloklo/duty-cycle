@@ -354,3 +354,15 @@ def test_periodic_downtime():
                          jitter_hours=12.0, skip_probability=0.5, random_seed=29)
     j.start_gps = 1e9
     assert 0 < len(j.forced_intervals(["A"])["A"]) <= 5
+
+
+def test_scaled_durations_keep_dead_time():
+    from duty_cycle.simulate import WeibullMixtureVLMC
+    sim = WeibullMixtureVLMC(nmax=100000, ncomponents_up=1, ncomponents_down=1, random_seed=3)
+    sim.dt = 1.0 / 1440
+    sim.params = {"scale_up": 0.1, "shape_up_1": 1.0, "initial_deadtime_up": 0.0,
+                  "scale_down": 0.02, "shape_down_1": 1.0, "initial_deadtime_down": 0.01}
+    lengths = sim.sample_segment_lengths_scaled(_DOWN, 5000, 0.2)
+    # The dead time (14.4 steps) is not scaled, only the part above it
+    assert lengths.min() >= 14
+    assert np.isclose(lengths.mean(), 14.4 + 0.2 * 28.8, rtol=0.05)

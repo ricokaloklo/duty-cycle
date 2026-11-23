@@ -58,3 +58,15 @@ def test_up_segments_roundtrip_with_segment_data():
     bit_ts = np.array([0, 1, 1, 0, 0, 0, 1, 1, 1, 1])
     seg = convert_state_bit_timeseries_to_up_segments(bit_ts, dt=2.0, start_time=100.0)
     np.testing.assert_array_equal(seg, [[102, 106], [112, 120]])
+
+
+def test_load_timeline_min_gap():
+    from duty_cycle.utils import LOCK_LOSS_MIN_GAP_S, load_timeline
+    s, e, rs, re_ = load_timeline("o4b", "V1")
+    s2, e2, _, _ = load_timeline("o4b", "V1", min_gap=LOCK_LOSS_MIN_GAP_S)
+    assert len(s2) < len(s)
+    assert np.all(s2[1:] - e2[:-1] >= LOCK_LOSS_MIN_GAP_S)
+    assert s2[0] == s[0] and e2[-1] == e[-1]
+    # Only the short gaps are removed from the DOWN time
+    short = s[1:] - e[:-1]
+    assert np.isclose((e2 - s2).sum(), (e - s).sum() + short[short < LOCK_LOSS_MIN_GAP_S].sum())

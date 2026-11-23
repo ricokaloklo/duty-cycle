@@ -383,10 +383,11 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             component = self.components[component_name]
             # Forced losses (shocks, earthquakes, shared outages) cut locks independently of the condition
             nforced = len(forced[component_name]) + len(self._event_intervals[component_name])
+            dist_up, dist_down = component.duration_distribution(_UP), component.duration_distribution(_DOWN)
             up_scale, down_scale = joint_condition_factors(
-                [c for c, _ in conds], [sr for _, sr in conds],
-                component.duration_distribution(_UP).mean(), component.duration_distribution(_DOWN).mean(),
+                [c for c, _ in conds], [sr for _, sr in conds], dist_up.mean(), dist_down.mean(),
                 external_rate=nforced / self.duration,
+                dead_up=getattr(dist_up, "t_dead", 0.0), dead_down=getattr(dist_down, "t_dead", 0.0),
             )
             scales[component_name] = {"up": up_scale, "down": down_scale}
 

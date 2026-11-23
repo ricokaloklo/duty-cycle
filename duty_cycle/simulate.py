@@ -242,13 +242,16 @@ class IndependentUpDownSegments(Simulator):
         """
         Draw segment lengths whose durations are multiplied by scale (e.g. by a condition process).
 
-        Models with a continuous duration distribution scale the durations before discretising;
-        others scale the lengths in steps.
+        Models with a continuous duration distribution scale the durations before discretising,
+        leaving their dead time (e.g. the shortest possible relock) unscaled; others scale the
+        lengths in steps.
         """
         if scale == 1.0:
             return self.sample_segment_lengths(state, size)
         if hasattr(self, "sample_durations"):
-            return _durations_to_lengths(self.sample_durations(state, size) * scale, self.dt, self.nmax)
+            dead = getattr(self.duration_distribution(state), "t_dead", 0.0) if hasattr(self, "duration_distribution") else 0.0
+            durations = self.sample_durations(state, size)
+            return _durations_to_lengths(dead + (durations - dead) * scale, self.dt, self.nmax)
         lengths = self.sample_segment_lengths(state, size)
         return np.maximum(np.round(lengths * scale), 1).astype(np.int64)
 
