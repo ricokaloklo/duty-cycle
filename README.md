@@ -64,6 +64,48 @@ gen = NetworkGenerator(
 )
 ```
 
+### Slow condition changes and correlated detectors
+
+Real detectors go through good and bad stretches of days to weeks, partly shared by the whole
+network. Condition processes model this with the same renewal machinery: a condition alternates
+between GOOD and BAD stretches with Weibull lengths, and while it is BAD the detectors it covers have
+shorter locks and longer relocks. The effect is normalised so that every detector keeps its template's
+duty factor and lock-loss rate: conditions move downtime around (clustering and synchronising it)
+rather than adding to it.
+
+Calibrated presets (a network condition plus one per detector) are shipped for the O3 and O4b HLV
+networks; every realization draws their parameters from the calibration posterior:
+
+```python
+from duty_cycle.generate import NetworkGenerator, available_condition_presets
+
+print(available_condition_presets())   # ["o3", "o4b"]
+gen = NetworkGenerator(
+    {"H1": "o4b_H1", "L1": "o4b_L1", "V1": "o4b_V1"},
+    start_gps=1396796418, duration_days=293,
+    # O4b shocks: Virgo's losses coincided with LIGO's beyond chance (not so in O3)
+    common_cause=[{"rate_per_day": 0.36, "hit_probability": {"H1": 1.0, "L1": 1.0}},
+                  {"rate_per_day": 0.21, "hit_probability": {"H1": 1.0, "V1": 1.0}},
+                  {"rate_per_day": 0.22, "hit_probability": {"L1": 1.0, "V1": 1.0}}],
+    conditions="o4b",
+)
+```
+
+Conditions can also be given explicitly, e.g. one covering a whole planned network plus one per
+detector (scales in days):
+
+```python
+conditions = {
+    "net": dict(detectors=["E1", "E2", "E3"], scale_good_days=20, scale_bad_days=9, shape=1.0,
+                up_factor_bad=0.16, down_factor_bad=2.4),
+    ...
+}
+```
+
+The parameters are calibrated by neural posterior estimation on summary statistics
+(`duty_cycle.calibrate`), since the GOOD/BAD sequence is not observed and the likelihood has no
+closed form.
+
 ## The model and where its numbers come from
 
 Measured on the GWOSC timelines in `duty_cycle/data` (analysis scripts are kept outside the repository):
@@ -95,6 +137,31 @@ median [5%, 95%]:
 | L1 UP segments | 830 / 927 [862, 995] | 535 / 576 [523, 619] | 352 / 404 [351, 445] | 559 / 642 [585, 704] |
 | L1 weekly DF std | 0.240 / 0.210 [0.202, 0.223] | 0.123 / 0.060 [0.045, 0.076] | 0.113 / 0.070 [0.051, 0.094] | 0.169 / 0.090 [0.076, 0.117] |
 
+### O3 and O4b HLV networks with calibrated conditions
+
+Real vs 60 simulated runs with the calibrated presets (median [5%, 95%]); O3 pools O3a and O3b.
+Weekly statistics are detrended with a 9-week moving average; KM is the Kaplan-Meier survival
+of locks (UP) and relocks (DOWN), with gaps under 2 min bridged on both sides.
+
+| Statistic | O3 real | O3 simulated | O4b real | O4b simulated |
+| --- | --- | --- | --- | --- |
+| Weekly DF corr H1-L1 | -0.32 | 0.18 [-0.14, 0.45] | 0.06 | 0.18 [-0.17, 0.59] |
+| Weekly DF corr H1-V1 | -0.25 | 0.15 [-0.17, 0.45] | 0.23 | 0.23 [-0.15, 0.66] |
+| Weekly DF corr L1-V1 | 0.44 | 0.15 [-0.25, 0.48] | 0.19 | 0.21 [-0.24, 0.75] |
+| Weekly DF spread L1 | 0.107 | 0.085 [0.065, 0.118] | 0.192 | 0.199 [0.101, 0.277] |
+| Consecutive-lock correlation | 0.13 | 0.06 [0.00, 0.15] | 0.22 | 0.13 [0.04, 0.27] |
+| P(both DOWN)/indep. L1-V1 | 1.12 | 1.13 [1.00, 1.29] | 1.50 | 1.25 [0.99, 1.75] |
+| Duty factor H1 / L1 / V1 | 0.74 / 0.76 / 0.76 | 0.76 / 0.78 / 0.76 | 0.48 / 0.68 / 0.71 | 0.55 / 0.74 / 0.77 |
+| KM relock V1 S(1 h) | 0.31 | 0.31 [0.27, 0.34] | 0.54 | 0.35 [0.28, 0.40] |
+| Statistics outside the 90% band (of 30) | | 8 (12 without conditions) | | 7 (13 without conditions) |
+
+- In O3 H1's weekly duty factor anticorrelates with L1's and V1's (bad weeks of one detector were
+  good weeks of the other). Shared conditions can only correlate detectors positively, and the model
+  produces values as low as -0.32 in only ~2% of runs.
+- Virgo's O4b timeline holds ~4000 data dropouts of a few seconds. They dominate its DOWN fit, and
+  the mixture then puts too many relocks in the minutes range: 35% of simulated relocks longer than
+  2 min last over an hour, against 54% in the data.
+
 ### Collocated detectors (site-level coupling, a test on S5)
 
 S5 (2005-2007) had two collocated detectors at LIGO Hanford, H1 and H2. They were tightly coupled: 27%
@@ -108,10 +175,12 @@ Known limitations:
 
 - Duty factors come out 1-4 points high and the time with no detector UP too low (0.02 vs 0.03):
   correlated bad stretches are missing.
-- Week-to-week variability is too low, and detectors do not vary together. In S5 the weekly duty
-  factors of H1 and H2 correlate at +0.68 and even those of H1 and L1 at +0.60 (simulated: ~0.2 and
-  ~0): detector condition drifts on timescales of weeks to months, partly shared across a site and the
-  whole network (run-long improvement, worse winters). A renewal model cannot produce this.
+- Without conditions, week-to-week variability is too low and detectors do not vary together (S5:
+  weekly duty factors of H1 and H2 correlate at +0.68 and of H1 and L1 at +0.60; simulated ~0.2 and
+  ~0). Condition processes fix this, but they rescale whole duration distributions: on S5 the
+  calibrated conditions reproduce the weekly statistics while making short locks and relocks too
+  frequent, which is why the O3/O4b calibration also matches lock and relock survival.
+- Slow trends over a run (improvement over the run, worse winters) are not modelled.
 - The lock-loss rate depends on the time of day and is lower at weekends; only the scheduled
   maintenance is modelled.
 - The earthquake response is pooled over O1-O4a and over-predicts H1 in O3, when H1 had become less
