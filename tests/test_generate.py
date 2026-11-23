@@ -128,3 +128,27 @@ def test_several_common_cause_processes(fake_templates):
     assert gen.network.disturbed_components["common_cause_1"] == ["H1", "V1"]
     out = gen.sample(seed=0)
     assert np.any(out["common_cause_2"] == _UP)
+
+
+def test_condition_preset(fake_templates, tmp_path, monkeypatch):
+    cdir = tmp_path / "conditions"
+    cdir.mkdir()
+    keys = generate.NetworkGenerator.CONDITION_KEYS
+    rows = [{**{f"net:{k}": v for k, v in zip(keys, (8.0, 3.0, 1.0, 0.2, 5.0))},
+             **{f"c_H1:{k}": v for k, v in zip(keys, (20.0, s, 1.0, 0.5, 2.0))}} for s in (2.0, 4.0)]
+    pd.DataFrame(rows).to_csv(cdir / "p.csv", index=False)
+    json.dump({"p": {"file": "p.csv", "conditions": {"net": ["H1", "L1", "V1"], "c_H1": ["H1"], "c_V1": ["V1"]}}},
+              open(cdir / "index.json", "w"))
+    monkeypatch.setattr(generate, "CONDITION_DIR", cdir)
+    assert generate.available_condition_presets() == ["p"]
+    gen = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220, duration_days=20,
+                                    earthquakes=False, maintenance=False, conditions="p")
+    # V1 is not in the network: its condition is dropped and the network condition covers H1 and L1
+    assert set(gen.conditions) == {"net", "c_H1"}
+    assert gen.network.disturbed_components["net"] == ["H1", "L1"]
+    names = gen.network.param_names
+    values = dict(zip(names, gen.draw_parameters(np.random.default_rng(0))))
+    assert values["scale_down^c_H1"] in (2.0, 4.0) and values["up_factor_bad^net"] == 0.2
+    values = dict(zip(names, gen.draw_parameters(np.random.default_rng(0), conditions={"net": {"up_factor_bad": 0.7}})))
+    assert values["up_factor_bad^net"] == 0.7
+    assert len(gen.sample(seed=1)["H1"]) == 20 * 1440

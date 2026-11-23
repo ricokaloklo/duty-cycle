@@ -87,6 +87,33 @@ def load_template(name):
     }
 
 
+CONDITION_DIR = pathlib.Path(__file__).resolve().parent / "data" / "conditions"
+
+
+def available_condition_presets():
+    """Names of the calibrated condition presets shipped with the package (e.g. "o3", "o4b")."""
+    path = CONDITION_DIR / "index.json"
+    return sorted(json.load(open(path))) if path.exists() else []
+
+
+def load_condition_preset(name):
+    """
+    Load a calibrated condition preset.
+
+    Returns
+    -------
+    preset : dict
+        {"conditions": {condition: [detectors]}, "samples": pd.DataFrame with columns
+        "<condition>:<key>" (posterior samples), "notes": str}.
+    """
+    index = json.load(open(CONDITION_DIR / "index.json"))
+    if name not in index:
+        raise KeyError(f"Unknown condition preset {name}; available: {sorted(index)}")
+    meta = index[name]
+    return {"conditions": meta["conditions"], "samples": pd.read_csv(CONDITION_DIR / meta["file"]),
+            "notes": meta.get("notes", "")}
+
+
 def _catalog_rate_per_day(path):
     times = pd.to_datetime(pd.read_csv(path)["time"], utc=True)
     return len(times) / ((times.max() - times.min()).total_seconds() / 86400)
@@ -148,8 +175,12 @@ class NetworkGenerator:
         {"rate_per_day": float, "hit_probability": {name: p}}, or a list of such processes
         (e.g. one per pair of detectors). By default shocks at 0.38 per day hitting both H1
         and L1 when both are present; pass {} to disable.
-    conditions : dict or None, optional
-        Condition name -> {"detectors": [...], "scale_good_days", "scale_bad_days", "shape",
+    conditions : str, dict or None, optional
+        The name of a calibrated preset (see available_condition_presets; e.g. "o4b": a
+        condition for the whole network and one per detector, with parameters drawn from their
+        calibration posterior for every realization; detectors of the preset that are not in
+        the network are dropped), or
+        condition name -> {"detectors": [...], "scale_good_days", "scale_bad_days", "shape",
         "up_factor_bad", "down_factor_bad"}: slow GOOD/BAD processes, each covering the listed
         detectors (e.g. one for the whole network and one per detector). GOOD and BAD stretches
         have Weibull durations with the given scales (days) and common shape; while BAD, the
@@ -247,6 +278,15 @@ class NetworkGenerator:
         for name, c in self.common_cause.items():
             disturbances[name] = functools.partial(CommonCauseDisturbance, hit_probability=c["hit_probability"])
             disturbed[name] = [d for d in c["hit_probability"] if d in self.detectors]
+        self.condition_samples = None
+        if isinstance(conditions, str):
+            preset = load_condition_preset(conditions)
+            self.condition_samples = preset["samples"]
+            conditions = {
+                name: {"detectors": [d for d in members if d in self.detectors]}
+                for name, members in preset["conditions"].items()
+                if any(d in self.detectors for d in members)
+            }
         self.conditions = {name: dict(c) for name, c in (conditions or {}).items()}
         for name, condition in self.conditions.items():
             if name in disturbances:
@@ -276,7 +316,8 @@ class NetworkGenerator:
         rng : np.random.Generator
         conditions : dict or None, optional
             Condition name -> {key: value} overriding the condition parameters given at
-            construction (keys as in the conditions argument of the constructor).
+            construction or drawn from a preset (keys as in the conditions argument of the
+            constructor).
         """
         values = {}
         for name, t in self.templates.items():
@@ -288,8 +329,14 @@ class NetworkGenerator:
         values["rate^earthquakes"] = self.earthquake_rate_per_day
         for name, c in self.common_cause.items():
             values[f"rate^{name}"] = c["rate_per_day"]
+        row = None
+        if self.condition_samples is not None and self.conditions:
+            row = self.condition_samples.iloc[rng.integers(len(self.condition_samples))]
         for name, condition in self.conditions.items():
-            c = {**condition, **((conditions or {}).get(name, {}))}
+            c = dict(condition)
+            if row is not None:
+                c.update({k: float(row[f"{name}:{k}"]) for k in self.CONDITION_KEYS})
+            c.update((conditions or {}).get(name, {}))
             missing = [k for k in self.CONDITION_KEYS if k not in c]
             if missing:
                 raise ValueError(f"Condition {name} has no value for {missing}")

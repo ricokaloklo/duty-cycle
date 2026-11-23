@@ -55,6 +55,8 @@ setuptools.setup(
             'data/o4b_V1_times.dat',
             'data/fits/index.json',
             'data/fits/*.csv',
+            'data/conditions/index.json',
+            'data/conditions/*.csv',
         ]
     },
     classifiers=[
