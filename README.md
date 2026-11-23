@@ -87,6 +87,7 @@ gen = NetworkGenerator(
     common_cause=[{"rate_per_day": 0.36, "hit_probability": {"H1": 1.0, "L1": 1.0}},
                   {"rate_per_day": 0.21, "hit_probability": {"H1": 1.0, "V1": 1.0}},
                   {"rate_per_day": 0.22, "hit_probability": {"L1": 1.0, "V1": 1.0}}],
+    planned_breaks="o4b",  # the vents of the table below, as fixed outages
     conditions="o4b",
 )
 ```
@@ -140,24 +141,42 @@ median [5%, 95%]:
 ### O3 and O4b HLV networks with calibrated conditions
 
 Real vs 60 simulated runs with the calibrated presets (median [5%, 95%]); O3 pools O3a and O3b.
+Outages that were decided by people are not part of the stochastic model: they are planned breaks
+(`planned_breaks.json`), censored in the template fits and imposed as fixed outages in simulation.
+For O4b these are, from the public logbooks:
+
+| Detector | Dates (UTC) | Reason | Source |
+| --- | --- | --- | --- |
+| H1 | 2024-07-12 → 08-24 (43.2 d) | corner-station vent after damage to the output Faraday isolator | LHO aLOG 79087, 79125, 79196, 79230, 79317 |
+| V1 | 2024-07-22 → 08-02 (11.0 d) | SDB1 vent | Virgo logbook 64761 |
+| L1 | 2024-10-10 → 10-30 (19.8 d) | vertex vent after a fast-shutter fault | LLO aLOG 73520, 73530, 73537, 73538 |
+| H1 | 2024-10-22 → 10-30 (7.5 d) | PSL laser swap, timed while LLO was down | LHO aLOG 80826, 80827 |
+
+Outside these breaks the O4b duty factors are 0.58 / 0.73 / 0.74 (H1 / L1 / V1); the statistics
+below cover the whole run, breaks included, on both sides.
 Weekly statistics are detrended with a 9-week moving average; KM is the Kaplan-Meier survival
 of locks (UP) and relocks (DOWN), with gaps under 2 min bridged on both sides.
 
 | Statistic | O3 real | O3 simulated | O4b real | O4b simulated |
 | --- | --- | --- | --- | --- |
-| Weekly DF corr H1-L1 | -0.32 | 0.18 [-0.14, 0.45] | 0.06 | 0.18 [-0.17, 0.59] |
-| Weekly DF corr H1-V1 | -0.25 | 0.15 [-0.17, 0.45] | 0.23 | 0.23 [-0.15, 0.66] |
-| Weekly DF corr L1-V1 | 0.44 | 0.15 [-0.25, 0.48] | 0.19 | 0.21 [-0.24, 0.75] |
-| Weekly DF spread L1 | 0.107 | 0.085 [0.065, 0.118] | 0.192 | 0.199 [0.101, 0.277] |
-| Consecutive-lock correlation | 0.13 | 0.06 [0.00, 0.15] | 0.22 | 0.13 [0.04, 0.27] |
-| P(both DOWN)/indep. L1-V1 | 1.12 | 1.13 [1.00, 1.29] | 1.50 | 1.25 [0.99, 1.75] |
-| Duty factor H1 / L1 / V1 | 0.74 / 0.76 / 0.76 | 0.76 / 0.78 / 0.76 | 0.48 / 0.68 / 0.71 | 0.55 / 0.74 / 0.77 |
-| KM relock V1 S(1 h) | 0.31 | 0.31 [0.27, 0.34] | 0.54 | 0.35 [0.28, 0.40] |
-| Statistics outside the 90% band (of 30) | | 8 (12 without conditions) | | 7 (13 without conditions) |
+| Weekly DF corr H1-L1 | -0.32 | 0.18 [-0.14, 0.45] | 0.06 | 0.30 [0.06, 0.67] |
+| Weekly DF corr H1-V1 | -0.25 | 0.15 [-0.17, 0.45] | 0.23 | 0.27 [0.06, 0.51] |
+| Weekly DF corr L1-V1 | 0.44 | 0.15 [-0.25, 0.48] | 0.19 | 0.15 [-0.11, 0.35] |
+| Weekly DF spread L1 | 0.107 | 0.085 [0.065, 0.118] | 0.192 | 0.196 [0.166, 0.235] |
+| Consecutive-lock correlation | 0.13 | 0.06 [0.00, 0.15] | 0.22 | 0.10 [0.04, 0.20] |
+| P(both DOWN)/indep. L1-V1 | 1.12 | 1.13 [1.00, 1.29] | 1.50 | 1.16 [1.00, 1.40] |
+| Duty factor H1 / L1 / V1 | 0.74 / 0.76 / 0.76 | 0.76 / 0.78 / 0.76 | 0.48 / 0.68 / 0.71 | 0.54 / 0.73 / 0.75 |
+| KM relock V1 S(1 h) | 0.31 | 0.31 [0.27, 0.34] | 0.54 | 0.36 [0.31, 0.42] |
+| Statistics outside the 90% band (of 30) | | 8 (12 without conditions) | | 8 (15 without conditions) |
 
 - In O3 H1's weekly duty factor anticorrelates with L1's and V1's (bad weeks of one detector were
   good weeks of the other). Shared conditions can only correlate detectors positively, and the model
-  produces values as low as -0.32 in only ~2% of runs.
+  produces values as low as -0.32 in only ~2% of runs. The public logbooks show no decision that
+  would explain it (coordination between the sites aligns downtime); the bad weeks were local
+  weather and power outages.
+- In O4b the overlapping October breaks of H1 and L1 alone give a weekly H1-L1 correlation of +0.30
+  [0.14, 0.42] without conditions, while the real value is 0.06: once the breaks are accounted for,
+  H1 and L1 again vary in opposite directions from week to week.
 - Virgo's O4b timeline holds ~4000 data dropouts of a few seconds. They dominate its DOWN fit, and
   the mixture then puts too many relocks in the minutes range: 35% of simulated relocks longer than
   2 min last over an hour, against 54% in the data.

@@ -1,13 +1,91 @@
 {
  "o2": [
-  {"label": "end-of-year break", "restart": "up",
-   "detectors": {"H1": [1166482895, 1167534141], "L1": [1166482852, 1167536690]},
-   "source": "Inferred from the timelines: H1 and L1 stopped within a minute of each other at 23:00 UTC on 2016-12-22 and resumed on 2017-01-04."},
-  {"label": "May 2017 break", "restart": "up",
-   "detectors": {"H1": [1178290838, 1180982427], "L1": [1178290827, 1179814065]},
-   "source": "Inferred from the timelines: H1 and L1 stopped within 11 s of each other at 15:00 UTC on 2017-05-08; L1 resumed on 2017-05-26, H1 on 2017-06-08."},
-  {"label": "Virgo not yet observing", "restart": "up",
-   "detectors": {"V1": [1164556817, 1185616818]},
-   "source": "gwosc.org/O2: Virgo data began Aug 1st, 2017."}
+  {
+   "label": "end-of-year break",
+   "restart": "up",
+   "detectors": {
+    "H1": [
+     1166482895,
+     1167534141
+    ],
+    "L1": [
+     1166482852,
+     1167536690
+    ]
+   },
+   "source": "Inferred from the timelines: H1 and L1 stopped within a minute of each other at 23:00 UTC on 2016-12-22 and resumed on 2017-01-04."
+  },
+  {
+   "label": "May 2017 break",
+   "restart": "up",
+   "detectors": {
+    "H1": [
+     1178290838,
+     1180982427
+    ],
+    "L1": [
+     1178290827,
+     1179814065
+    ]
+   },
+   "source": "Inferred from the timelines: H1 and L1 stopped within 11 s of each other at 15:00 UTC on 2017-05-08; L1 resumed on 2017-05-26, H1 on 2017-06-08."
+  },
+  {
+   "label": "Virgo not yet observing",
+   "restart": "up",
+   "detectors": {
+    "V1": [
+     1164556817,
+     1185616818
+    ]
+   },
+   "source": "gwosc.org/O2: Virgo data began Aug 1st, 2017."
+  }
+ ],
+ "o4b": [
+  {
+   "label": "LHO corner-station vent after output Faraday isolator damage",
+   "restart": "up",
+   "detectors": {
+    "H1": [
+     1404837898,
+     1408567368
+    ]
+   },
+   "source": "LHO aLOG 79087 (fast shutter failed at the 2024-07-12 lock loss), 79125 (OFI damage, as on 2024-04-22), 79196/79230 (corner vent from 2024-07-17), 79317 (KTP replaced). The onset is a random failure; the 43-day length was set by the repair."
+  },
+  {
+   "label": "Virgo detection bench (SDB1) vent",
+   "restart": "up",
+   "detectors": {
+    "V1": [
+     1405671199,
+     1406624486
+    ]
+   },
+   "source": "Virgo logbook #64761 (2024-07-22): Upgrading mode and planned operations before breaking the vacuum of SDB1."
+  },
+  {
+   "label": "LLO vertex vent after a fast-shutter fault",
+   "restart": "up",
+   "detectors": {
+    "L1": [
+     1412580068,
+     1414287415
+    ]
+   },
+   "source": "LLO aLOG 73520/73530 (fast-shutter fault, corrective maintenance, 2024-10-10), 73537/73538 (venting the vertex, 2024-10-11)."
+  },
+  {
+   "label": "LHO PSL NPRO swap, timed while LLO was down",
+   "restart": "up",
+   "detectors": {
+    "H1": [
+     1413639296,
+     1414283416
+    ]
+   },
+   "source": "LHO aLOG 80826 (2024-10-22): spare NPRO installed against glitching; 'We're doing it now since we can't lock during the daytime ... and LLO is offline for another few days pumping.' 80827: down for an estimated 2-3 days."
+  }
  ]
 }
