@@ -115,3 +115,16 @@ def test_network_condition_couples_detectors(fake_templates):
         generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs, conditions={"c": dict(detectors=["H1"])}).sample(seed=1)
     with pytest.raises(ValueError, match="unknown detectors"):
         generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs, conditions={"c": dict(detectors=["V1"])})
+
+
+def test_several_common_cause_processes(fake_templates):
+    gen = generate.NetworkGenerator(
+        {"H1": "fake_X1", "L1": "fake_X1", "V1": "fake_X1"}, start_gps=1368195220, duration_days=30,
+        earthquakes=False, maintenance=False,
+        common_cause=[{"rate_per_day": 0.5, "hit_probability": {"H1": 1.0, "V1": 1.0}},
+                      {"rate_per_day": 0.5, "hit_probability": {"L1": 1.0, "V1": 1.0}}],
+    )
+    assert {"common_cause_1", "common_cause_2"} <= set(gen.network.disturbances)
+    assert gen.network.disturbed_components["common_cause_1"] == ["H1", "V1"]
+    out = gen.sample(seed=0)
+    assert np.any(out["common_cause_2"] == _UP)

@@ -26,21 +26,21 @@
      16.3669,
      24.1311
     ],
-    "probability": 0.03307086614173228
+    "probability": 0.03286384976525822
    }
   },
   "file": "o1_H1.csv",
   "ncomponents_up": 3,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -767.2935380985014,
-   "2": -608.7235530927746,
-   "3": -561.1293668086353
+   "1": -747.7669647493966,
+   "2": -588.4299039978143,
+   "3": -541.0517354248414
   },
   "lnZ_down": {
-   "1": -273.42887119955674,
-   "2": 74.12329787397584,
-   "3": 169.41865845263
+   "1": -281.3130223547522,
+   "2": 66.85687988724841,
+   "3": 162.48259578582827
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -69,23 +69,24 @@
      15.9872,
      13.8761,
      13.9694,
-     50.2658
+     50.2658,
+     44.3139
     ],
-    "probability": 0.04024144869215292
+    "probability": 0.04183266932270916
    }
   },
   "file": "o1_L1.csv",
   "ncomponents_up": 1,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -988.6749469284467,
-   "2": -989.6936744954995,
-   "3": -991.8126238435092
+   "1": -970.8756762515685,
+   "2": -971.314444528146,
+   "3": -972.942004591393
   },
   "lnZ_down": {
-   "1": -817.3736031245475,
-   "2": -756.1101723010994,
-   "3": -729.0805357150252
+   "1": -830.5205460047832,
+   "2": -769.6525526530482,
+   "3": -742.1095918823937
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -104,23 +105,26 @@
      23.0903,
      13.9419,
      15.4817,
-     12.4442
+     12.4442,
+     75.7139,
+     126.7244,
+     57.2025
     ],
-    "probability": 0.012690355329949238
+    "probability": 0.016352201257861635
    }
   },
   "file": "o2_H1.csv",
   "ncomponents_up": 3,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1597.9293760892456,
-   "2": -1571.938924001707,
-   "3": -1559.1337283531673
+   "1": -1545.569452133416,
+   "2": -1519.6309924680609,
+   "3": -1506.0579926366352
   },
   "lnZ_down": {
-   "1": -407.6669995811749,
-   "2": -348.2361027403264,
-   "3": -344.9681289701177
+   "1": -440.8802231482637,
+   "2": -387.6023572388658,
+   "3": -378.4587818721891
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -146,21 +150,21 @@
      16.0339,
      12.0989
     ],
-    "probability": 0.018963337547408345
+    "probability": 0.018867924528301886
    }
   },
   "file": "o2_L1.csv",
   "ncomponents_up": 2,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1831.1591602643762,
-   "2": -1827.3119118274653,
-   "3": -1831.3504117895745
+   "1": -1775.5585544226403,
+   "2": -1772.327996435177,
+   "3": -1778.2288800656384
   },
   "lnZ_down": {
-   "1": -1219.023536144051,
-   "2": -1184.3524907556707,
-   "3": -1166.6781195680585
+   "1": -1225.2157792234711,
+   "2": -1190.2364375018035,
+   "3": -1171.967585580331
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -171,14 +175,14 @@
   "ncomponents_up": 2,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -203.6844199604732,
-   "2": -200.62251152837854,
-   "3": -202.20503746268008
+   "1": -203.5073610795098,
+   "2": -200.3265669904237,
+   "3": -202.0226980997544
   },
   "lnZ_down": {
-   "1": -23.899171231844008,
-   "2": -19.100844657482835,
-   "3": -15.350350745932179
+   "1": -23.91180078038321,
+   "2": -18.883818708562927,
+   "3": -15.535352613941512
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -197,21 +201,21 @@
      37.6836,
      12.1725
     ],
-    "probability": 0.01556420233463035
+    "probability": 0.015473887814313346
    }
   },
   "file": "o3a_H1.csv",
   "ncomponents_up": 2,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1260.5144025574193,
-   "2": -1235.3286181673684,
-   "3": -1233.4783278316347
+   "1": -1224.1713847017654,
+   "2": -1200.1385726329386,
+   "3": -1198.7154615128336
   },
   "lnZ_down": {
-   "1": -604.2890633211317,
-   "2": -552.8252182048318,
-   "3": -522.8718880283986
+   "1": -607.1691241044726,
+   "2": -555.5986064393828,
+   "3": -525.7842168999155
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -225,21 +229,21 @@
      90.3711,
      16.0711
     ],
-    "probability": 0.005928853754940711
+    "probability": 0.005917159763313609
    }
   },
   "file": "o3a_L1.csv",
-  "ncomponents_up": 2,
+  "ncomponents_up": 1,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1268.043157648137,
-   "2": -1264.9507550087267,
-   "3": -1267.0050164821898
+   "1": -1183.6506046715217,
+   "2": -1181.313364252994,
+   "3": -1183.3103451568534
   },
   "lnZ_down": {
-   "1": -680.1786063599711,
-   "2": -645.7880582502033,
-   "3": -622.505485661679
+   "1": -681.6113764642174,
+   "2": -647.8355274302335,
+   "3": -625.097122912476
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -253,21 +257,21 @@
      12.1094,
      20.5203
     ],
-    "probability": 0.0022796352583586625
+    "probability": 0.002276176024279211
    }
   },
   "file": "o3a_V1.csv",
   "ncomponents_up": 3,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -2056.584853854436,
-   "2": -2047.2962818453068,
-   "3": -2043.897545935909
+   "1": -2028.4559416053928,
+   "2": -2018.4881638692252,
+   "3": -2012.327443346389
   },
   "lnZ_down": {
-   "1": 1193.571026127762,
-   "2": 2259.757182643423,
-   "3": 2548.1512945422473
+   "1": 1191.4664390457767,
+   "2": 2257.377227091391,
+   "3": 2545.9773243735963
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -278,14 +282,14 @@
   "ncomponents_up": 1,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1054.0369835204965,
-   "2": -1056.0823805596724,
-   "3": -1058.0589043698196
+   "1": -1019.651755610726,
+   "2": -1021.6040596012925,
+   "3": -1023.2776720600182
   },
   "lnZ_down": {
-   "1": -448.22446722242495,
-   "2": -388.36109870753813,
-   "3": -379.0731413231563
+   "1": -456.6926310572757,
+   "2": -395.2549092255176,
+   "3": -386.6112928786599
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -299,23 +303,25 @@
      34.7228,
      16.9375,
      61.1569,
-     26.9408
+     26.9408,
+     23.2319,
+     20.6936
     ],
-    "probability": 0.015197568389057751
+    "probability": 0.020958083832335328
    }
   },
   "file": "o3b_L1.csv",
   "ncomponents_up": 1,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -894.1226637746405,
-   "2": -895.1786375928631,
-   "3": -897.1341459651622
+   "1": -839.373146429691,
+   "2": -840.2508022166435,
+   "3": -842.5173485596212
   },
   "lnZ_down": {
-   "1": -396.8900452879159,
-   "2": -370.82169694569563,
-   "3": -356.099680602085
+   "1": -412.7736606965184,
+   "2": -388.1737166868353,
+   "3": -369.9852209369057
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -331,21 +337,21 @@
      15.8889,
      19.0594
     ],
-    "probability": 0.004366812227074236
+    "probability": 0.004355400696864111
    }
   },
   "file": "o3b_V1.csv",
   "ncomponents_up": 2,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1605.8965060595406,
-   "2": -1598.4328057336484,
-   "3": -1602.5186774739977
+   "1": -1578.0498328425824,
+   "2": -1570.9577600792363,
+   "3": -1577.558455495664
   },
   "lnZ_down": {
-   "1": 1091.8400956399785,
-   "2": 1674.7977296676404,
-   "3": 1788.4229984418103
+   "1": 1085.7056659951872,
+   "2": 1668.7661686952429,
+   "3": 1699.7257294887786
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -391,9 +397,6 @@
    "down": {
     "threshold": 12.0,
     "values": [
-     19.5494,
-     13.2128,
-     24.1386,
      51.9267,
      16.485,
      12.7431,
@@ -408,21 +411,21 @@
      29.1892,
      43.0569
     ],
-    "probability": 0.02080624187256177
+    "probability": 0.016817593790426907
    }
   },
   "file": "o4a_H1.csv",
   "ncomponents_up": 2,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1641.7995524389717,
-   "2": -1337.8414863862151,
-   "3": -1339.2970241945816
+   "1": -1587.6255294922732,
+   "2": -1285.7152019289535,
+   "3": -1287.5001441006732
   },
   "lnZ_down": {
-   "1": -1022.4107152637977,
-   "2": -895.4324154720653,
-   "3": -838.0256582570923
+   "1": -1012.8751763172663,
+   "2": -885.3861996327032,
+   "3": -829.545788977849
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
@@ -432,9 +435,6 @@
    "down": {
     "threshold": 12.0,
     "values": [
-     19.5494,
-     13.2128,
-     24.1386,
      12.4228,
      16.2122,
      13.5444,
@@ -448,23 +448,148 @@
      17.6444,
      15.695,
      55.6644,
-     29.0144
+     29.0144,
+     20.4078,
+     31.8397,
+     41.8719
     ],
-    "probability": 0.03195488721804511
+    "probability": 0.03148148148148148
    }
   },
   "file": "o4a_L1.csv",
   "ncomponents_up": 3,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1263.4094663216358,
-   "2": -1182.3374134739759,
-   "3": -1173.4812262041273
+   "1": -1157.5258834470887,
+   "2": -1083.7275932633586,
+   "3": -1076.4287315050321
   },
   "lnZ_down": {
-   "1": -848.9565387504928,
-   "2": -763.6163855106894,
-   "3": -731.3516877822394
+   "1": -855.0744016834643,
+   "2": -772.0093743705877,
+   "3": -733.6144353615999
+  },
+  "time_unit": "hours",
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
+ },
+ "o4b_H1": {
+  "tails": {
+   "down": {
+    "threshold": 12.0,
+    "values": [
+     19.8878,
+     12.0722,
+     21.0953,
+     23.9686,
+     95.0194,
+     18.8572,
+     12.2572,
+     17.6347,
+     53.5319,
+     30.7458,
+     22.5594,
+     21.0339,
+     20.0728,
+     12.5261,
+     22.6028,
+     13.7525,
+     92.5056,
+     19.8447
+    ],
+    "probability": 0.019845644983461964
+   }
+  },
+  "file": "o4b_H1.csv",
+  "ncomponents_up": 1,
+  "ncomponents_down": 3,
+  "lnZ_up": {
+   "1": -1648.3135266175966,
+   "2": -1649.0261402542403,
+   "3": -1651.9062681843013
+  },
+  "lnZ_down": {
+   "1": -1433.7077586116807,
+   "2": -1338.0653261451807,
+   "3": -1311.9814319132036
+  },
+  "time_unit": "hours",
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
+ },
+ "o4b_L1": {
+  "tails": {
+   "down": {
+    "threshold": 12.0,
+    "values": [
+     15.7597,
+     15.1939,
+     27.7778,
+     12.1661,
+     22.8253,
+     18.8844,
+     17.5842,
+     29.1281,
+     16.0786,
+     56.225,
+     22.2008,
+     16.0381,
+     125.1528,
+     33.3931
+    ],
+    "probability": 0.012623985572587917
+   }
+  },
+  "file": "o4b_L1.csv",
+  "ncomponents_up": 2,
+  "ncomponents_down": 3,
+  "lnZ_up": {
+   "1": -1670.583735947129,
+   "2": -1644.2637025991853,
+   "3": -1643.6758783580253
+  },
+  "lnZ_down": {
+   "1": -738.6764964470062,
+   "2": -637.0966004148029,
+   "3": -598.952122462234
+  },
+  "time_unit": "hours",
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."
+ },
+ "o4b_V1": {
+  "tails": {
+   "down": {
+    "threshold": 12.0,
+    "values": [
+     20.3458,
+     12.8303,
+     28.1869,
+     13.5144,
+     14.1792,
+     14.3783,
+     13.4836,
+     13.4025,
+     13.4336,
+     16.1519,
+     16.1825,
+     13.2733,
+     19.5331,
+     20.7944,
+     20.4483
+    ],
+    "probability": 0.0030934213239843266
+   }
+  },
+  "file": "o4b_V1.csv",
+  "ncomponents_up": 3,
+  "ncomponents_down": 3,
+  "lnZ_up": {
+   "1": 146.91552072345516,
+   "2": 341.7693083083986,
+   "3": 409.5185321521432
+  },
+  "lnZ_down": {
+   "1": 16991.71143498159,
+   "2": 21066.93176558685,
+   "3": 22215.25302713198
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline; weekly maintenance treated as interruptions, H1-L1 coincident losses (+-600 s) as censored and earthquakes as a competing risk; dead times fixed to 0. tails: observed natural DOWN outages longer than 12 h."

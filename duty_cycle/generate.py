@@ -144,9 +144,10 @@ class NetworkGenerator:
         Draw the rare longest outages from the template's observed ones (by default True);
         the fitted mixtures underestimate the multi-day outages that dominate week-to-week
         variability.
-    common_cause : dict or None, optional
-        {"rate_per_day": float, "hit_probability": {name: p}}. By default shocks at
-        0.38 per day hitting both H1 and L1 when both are present; pass {} to disable.
+    common_cause : dict, list of dict or None, optional
+        {"rate_per_day": float, "hit_probability": {name: p}}, or a list of such processes
+        (e.g. one per pair of detectors). By default shocks at 0.38 per day hitting both H1
+        and L1 when both are present; pass {} to disable.
     conditions : dict or None, optional
         Condition name -> {"detectors": [...], "scale_good_days", "scale_bad_days", "shape",
         "up_factor_bad", "down_factor_bad"}: slow GOOD/BAD processes, each covering the listed
@@ -195,7 +196,12 @@ class NetworkGenerator:
                 {"rate_per_day": DEFAULT_COMMON_CAUSE_RATE_PER_DAY, "hit_probability": {"H1": 1.0, "L1": 1.0}}
                 if {"H1", "L1"} <= set(self.detectors) else {}
             )
-        self.common_cause = common_cause
+        if isinstance(common_cause, dict):
+            common_cause = [common_cause] if common_cause else []
+        self.common_cause = {
+            ("common_cause" if len(common_cause) == 1 else f"common_cause_{i + 1}"): c
+            for i, c in enumerate(common_cause)
+        }
 
         net = IndependentUpDownSegmentsNetworkSimulator(
             nmax=self.nmax, duration=self.nmax * self.dt_seconds / 86400, truncate_output=False,
@@ -238,11 +244,9 @@ class NetworkGenerator:
         if planned_breaks:
             disturbances["planned_breaks"] = functools.partial(PlannedBreaks, breaks=planned_breaks)
             disturbed["planned_breaks"] = self.detectors
-        if common_cause:
-            disturbances["common_cause"] = functools.partial(
-                CommonCauseDisturbance, hit_probability=common_cause["hit_probability"]
-            )
-            disturbed["common_cause"] = [d for d in common_cause["hit_probability"] if d in self.detectors]
+        for name, c in self.common_cause.items():
+            disturbances[name] = functools.partial(CommonCauseDisturbance, hit_probability=c["hit_probability"])
+            disturbed[name] = [d for d in c["hit_probability"] if d in self.detectors]
         self.conditions = {name: dict(c) for name, c in (conditions or {}).items()}
         for name, condition in self.conditions.items():
             if name in disturbances:
@@ -282,8 +286,8 @@ class NetworkGenerator:
                     value = value / 24.0  # hours -> days
                 values[f"{param}^{name}"] = value
         values["rate^earthquakes"] = self.earthquake_rate_per_day
-        if self.common_cause:
-            values["rate^common_cause"] = self.common_cause["rate_per_day"]
+        for name, c in self.common_cause.items():
+            values[f"rate^{name}"] = c["rate_per_day"]
         for name, condition in self.conditions.items():
             c = {**condition, **((conditions or {}).get(name, {}))}
             missing = [k for k in self.CONDITION_KEYS if k not in c]
