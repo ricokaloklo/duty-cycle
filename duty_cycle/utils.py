@@ -225,6 +225,8 @@ OBSERVING_RUN_SPANS = {
     "o3b": (1256655618, 1256655618 + 12708000),
     "o3gk": (1270281618, 1270281618 + 1180800),
     "o4a": (1368975618, 1389456018),
+    # The O4b release also starts on 2024-04-06 with segments used for SN2024ggi
+    "o4b": (1396796418, 1422118818),
 }
 
 def available_timelines():

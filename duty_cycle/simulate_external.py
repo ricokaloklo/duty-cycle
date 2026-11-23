@@ -473,7 +473,12 @@ def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, me
         cycle = up + cd * h * mean_down
         return [np.log(np.sum(pi / cycle) / rate), np.sum(pi * up / cycle) - duty]
 
-    cu, cd = np.exp(fsolve(equations, [0.0, 0.0], xtol=1e-10))
+    if np.max(np.abs(equations([0.0, 0.0]))) < 1e-12:
+        return 1.0, 1.0  # e.g. all factors 1
+    log_c, _, ok, message = fsolve(equations, [0.0, 0.0], xtol=1e-10, full_output=True)
+    if ok != 1 and np.max(np.abs(equations(log_c))) > 1e-8:
+        raise RuntimeError(f"Could not normalise the condition factors: {message}")
+    cu, cd = np.exp(log_c)
     return cu, cd
 
 

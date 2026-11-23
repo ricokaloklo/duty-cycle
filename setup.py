@@ -50,6 +50,9 @@ setuptools.setup(
             'data/o3gk_K1_times.dat',
             'data/o4a_H1_times.dat',
             'data/o4a_L1_times.dat',
+            'data/o4b_H1_times.dat',
+            'data/o4b_L1_times.dat',
+            'data/o4b_V1_times.dat',
             'data/fits/index.json',
             'data/fits/*.csv',
         ]

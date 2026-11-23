@@ -11,3 +11,4 @@ These data were obtained from the sources listed below and are licensed under a 
 | `o3b_H1_times.dat, o3b_L1_times.dat, o3b_V1_times.dat` | [GWOSC O3b Data Release](https://gwosc.org/timeline/show/O3b_16KHZ_R1/H1_DATA*L1_DATA*V1_DATA/1256655618/12708000/) |
 | `o3gk_G1_times.dat, o3gk_K1_times.dat` | [GWOSC O3GK Data Release](https://gwosc.org/timeline/show/O3GK_16KHZ_R1/G1_DATA*K1_DATA/1270281618/1180800) |
 | `o4a_H1_times.dat, o4a_L1_times.dat` | [GWOSC O4a Data Release](https://gwosc.org/timeline/show/O4a_16KHZ_R1/H1_DATA*L1_DATA/1368195220/21260798/) |
+| `o4b_H1_times.dat, o4b_L1_times.dat, o4b_V1_times.dat` | [GWOSC O4b Data Release](https://gwosc.org/O4/O4b/), DATA segments from the GWOSC API (`/api/v2/runs/O4b/timelines/<det>_DATA/segments`) |

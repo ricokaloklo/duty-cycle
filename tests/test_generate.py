@@ -83,3 +83,35 @@ def test_planned_breaks_for_past_run(fake_templates):
     out = gen.sample(seed=1)
     joined = int((1185616818 - 1164556817) / 600)
     assert np.all(out["V1"][:joined - 1] == 0) and np.mean(out["V1"][joined:]) > 0.5
+
+
+def test_network_condition_couples_detectors(fake_templates):
+    # A shared condition makes the daily duty factors of two detectors correlate while
+    # keeping each detector's long-run duty factor
+    days = 400
+    kwargs = dict(start_gps=1368195220, duration_days=days, dt_seconds=300, earthquakes=False,
+                  maintenance=False, common_cause={})
+    plain = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, **kwargs)
+    cond = generate.NetworkGenerator(
+        {"H1": "fake_X1", "L1": "fake_X1"}, **kwargs,
+        conditions={"net": dict(detectors=["H1", "L1"], scale_good_days=6.0, scale_bad_days=3.0, shape=1.0,
+                                up_factor_bad=0.1, down_factor_bad=10.0)},
+    )
+    assert "net" in cond.network.disturbances
+
+    def stats(gen, seed):
+        out = gen.sample(seed=seed)
+        daily = {d: (out[d] == _UP).reshape(days, -1).mean(1) for d in ("H1", "L1")}
+        return np.mean(out["H1"] == _UP), np.corrcoef(daily["H1"], daily["L1"])[0, 1]
+
+    df0, r0 = np.mean([stats(plain, s) for s in range(3)], axis=0)
+    df1, r1 = np.mean([stats(cond, s) for s in range(3)], axis=0)
+    assert abs(r0) < 0.1 and r1 > 0.3
+    assert abs(df1 - df0) < 0.03
+    # Parameters can be overridden per realization, and must all be given
+    weak = cond.sample(seed=1, conditions={"net": {"up_factor_bad": 1.0, "down_factor_bad": 1.0}})
+    assert len(weak["H1"]) == days * 288
+    with pytest.raises(ValueError, match="no value"):
+        generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs, conditions={"c": dict(detectors=["H1"])}).sample(seed=1)
+    with pytest.raises(ValueError, match="unknown detectors"):
+        generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs, conditions={"c": dict(detectors=["V1"])})

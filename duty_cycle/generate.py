@@ -7,7 +7,9 @@ The generator combines, for each detector,
 - earthquakes that knock detectors down with a magnitude- and distance-dependent
   probability at the arrival of the surface waves,
 - scheduled weekly maintenance at fixed local times,
-- and common-cause shocks hitting H1 and L1 together.
+- common-cause shocks hitting H1 and L1 together,
+- and optionally slow condition processes (GOOD/BAD stretches of days to weeks shared by
+  several detectors, see simulate_external.WeibullCondition).
 
 Templates are fits to past (run, detector) timelines shipped in data/fits/. To generate
 new instances of a past run, use each detector's own template and the run's start time;
@@ -37,6 +39,7 @@ from .simulate_external import (
     MagnitudeDependentTeleseismicActivity,
     PlannedBreaks,
     ScheduledMaintenance,
+    WeibullCondition,
 )
 from .simulate_network import IndependentUpDownSegmentsNetworkSimulator
 from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates, load_planned_breaks
@@ -144,6 +147,15 @@ class NetworkGenerator:
     common_cause : dict or None, optional
         {"rate_per_day": float, "hit_probability": {name: p}}. By default shocks at
         0.38 per day hitting both H1 and L1 when both are present; pass {} to disable.
+    conditions : dict or None, optional
+        Condition name -> {"detectors": [...], "scale_good_days", "scale_bad_days", "shape",
+        "up_factor_bad", "down_factor_bad"}: slow GOOD/BAD processes, each covering the listed
+        detectors (e.g. one for the whole network and one per detector). GOOD and BAD stretches
+        have Weibull durations with the given scales (days) and common shape; while BAD, the
+        covered detectors' UP durations are multiplied by up_factor_bad and their DOWN durations
+        by down_factor_bad, relative to GOOD, with the overall factors normalised so that each
+        detector keeps its template's duty factor and lock-loss rate. The parameter values can
+        be left out here and given to draw_parameters instead (e.g. posterior draws).
     """
     def __init__(
         self,
@@ -161,6 +173,7 @@ class NetworkGenerator:
         common_cause=None,
         use_empirical_tails=True,
         planned_breaks=None,
+        conditions=None,
     ):
         self.detectors = list(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}
@@ -230,6 +243,15 @@ class NetworkGenerator:
                 CommonCauseDisturbance, hit_probability=common_cause["hit_probability"]
             )
             disturbed["common_cause"] = [d for d in common_cause["hit_probability"] if d in self.detectors]
+        self.conditions = {name: dict(c) for name, c in (conditions or {}).items()}
+        for name, condition in self.conditions.items():
+            if name in disturbances:
+                raise ValueError(f"Condition name {name} clashes with a disturbance")
+            unknown = set(condition["detectors"]) - set(self.detectors)
+            if unknown:
+                raise ValueError(f"Condition {name} covers unknown detectors {sorted(unknown)}")
+            disturbances[name] = WeibullCondition
+            disturbed[name] = list(condition["detectors"])
         net.initialize_disturbances(disturbances, disturbed)
         if earthquakes:
             # Durations are in days: 3.5 km/s surface waves
@@ -239,8 +261,19 @@ class NetworkGenerator:
                 net.disturbances[name].start_gps = self.start_gps
         self.network = net
 
-    def draw_parameters(self, rng):
-        """Draw a parameter vector: posterior samples for the detectors, fixed rates for disturbances."""
+    CONDITION_KEYS = ("scale_good_days", "scale_bad_days", "shape", "up_factor_bad", "down_factor_bad")
+
+    def draw_parameters(self, rng, conditions=None):
+        """
+        Draw a parameter vector: posterior samples for the detectors, fixed rates for disturbances.
+
+        Parameters
+        ----------
+        rng : np.random.Generator
+        conditions : dict or None, optional
+            Condition name -> {key: value} overriding the condition parameters given at
+            construction (keys as in the conditions argument of the constructor).
+        """
         values = {}
         for name, t in self.templates.items():
             row = t["posterior"].iloc[rng.integers(len(t["posterior"]))]
@@ -251,11 +284,29 @@ class NetworkGenerator:
         values["rate^earthquakes"] = self.earthquake_rate_per_day
         if self.common_cause:
             values["rate^common_cause"] = self.common_cause["rate_per_day"]
+        for name, condition in self.conditions.items():
+            c = {**condition, **((conditions or {}).get(name, {}))}
+            missing = [k for k in self.CONDITION_KEYS if k not in c]
+            if missing:
+                raise ValueError(f"Condition {name} has no value for {missing}")
+            values.update({
+                f"scale_up^{name}": c["scale_good_days"], f"shape_up^{name}": c["shape"],
+                f"initial_deadtime_up^{name}": 0.0,
+                f"scale_down^{name}": c["scale_bad_days"], f"shape_down^{name}": c["shape"],
+                f"initial_deadtime_down^{name}": 0.0,
+                f"up_factor_bad^{name}": c["up_factor_bad"], f"down_factor_bad^{name}": c["down_factor_bad"],
+            })
         return [values[n] for n in self.network.param_names]
 
-    def sample(self, seed=None):
+    def sample(self, seed=None, conditions=None):
         """
         Simulate one realization.
+
+        Parameters
+        ----------
+        seed : int, np.random.SeedSequence or None, optional
+        conditions : dict or None, optional
+            Overrides of the condition parameters, see draw_parameters.
 
         Returns
         -------
@@ -264,18 +315,18 @@ class NetworkGenerator:
         """
         rng = np.random.default_rng(seed)
         self.network.set_rng(rng)
-        return self.network.simulate_duty_cycle(self.draw_parameters(rng))
+        return self.network.simulate_duty_cycle(self.draw_parameters(rng, conditions))
 
-    def sample_segments(self, seed=None):
+    def sample_segments(self, seed=None, conditions=None):
         """
-        Simulate one realization as GWOSC-style UP segment lists.
+        Simulate one realization as GWOSC-style UP segment lists (arguments as in sample).
 
         Returns
         -------
         segments : dict
             Detector name -> array of shape (n, 2) with GPS [start, end) of each UP segment.
         """
-        realization = self.sample(seed)
+        realization = self.sample(seed, conditions)
         return {
             name: convert_state_bit_timeseries_to_up_segments(realization[name], self.dt_seconds, self.start_gps)
             for name in self.detectors
