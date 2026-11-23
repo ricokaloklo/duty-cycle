@@ -35,6 +35,7 @@ setuptools.setup(
             'data/s5_L1_times.dat',
             'data/planned_breaks.json',
             'data/scheduled_exits.json',
+            'data/p_first_arrival_iasp91.json',
             'data/schedule_profiles/*.json',
             'data/fits/maintenance.json',
             'data/o1_H1_times.dat',

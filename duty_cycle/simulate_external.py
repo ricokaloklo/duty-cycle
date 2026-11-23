@@ -162,32 +162,48 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     Events occur as a Poisson process with the given rate (per unit time) and are drawn
     uniformly from the catalog, so the joint distribution of epicenters and magnitudes is
     that of the catalog (by default all M>=5 events of 2025, about 5.8 per day). An
-    event of magnitude M at great-circle distance d from a detector makes it lose lock,
-    independently of the other detectors, with probability
+    event of magnitude M at great-circle distance d from a detector makes it lose lock with
+    probability
 
-        p = sigmoid(a + b_mag * (M - 6) + c_logdist * log10(d / 10^4 km))
+        p = sigmoid(a + b_mag * (M - 6) + c_logdist * log10(d / 10^4 km)).
 
-    within (-5, +60) minutes of the arrival of the surface wave (uniformly). Detectors
-    sharing an event lose lock together, which correlates the network.
+    The loss happens at the phase phi = (t - t_P) / (t_R - t_P) between the first P arrival
+    t_P (IASP91 travel times) and the surface-wave arrival t_R (3.5 km/s): large events
+    (M >= 6.3) mostly unlock the detectors within minutes of the P arrival, smaller ones mostly
+    with the surface waves. phi is drawn from the observed (background-subtracted) distribution
+    of the event's magnitude bin (`timing`), with the detectors' draws correlated through a
+    Gaussian copula (`timing_correlation`), so that a strong event tends to unlock several sites
+    at the same phase, as observed. Detectors sharing an event lose lock together, which
+    correlates the network.
 
-    The default responses were fitted to O1-O4a lock losses within (-5, +60) minutes
-    of the predicted surface-wave arrival (3.5 km/s) of USGS M>=5 events, against a
-    time-shifted catalog as background; see the duty-cycle project notes. Detectors
-    without a fitted response (e.g. future sites) must be given one explicitly.
+    The default responses and timing were fitted to O1-O4b lock losses (timelines with gaps
+    under 15 min bridged, decided outages excluded) in a window from 2 min before t_P to an hour
+    after t_R, against time-shifted catalogs as background; see the duty-cycle project notes.
+    Detectors without a fitted response (e.g. future sites) must be given one explicitly.
     """
     # Fitted (a, b_mag, c_logdist) per detector, all runs pooled
     default_response = {
-        "H1": (-1.67, 3.04, -6.44),
-        "L1": (0.15, 5.07, -5.25),
-        "V1": (-1.34, 6.75, -5.74),
+        "H1": (-0.98, 4.49, -6.88),
+        "L1": (0.60, 5.32, -5.26),
+        "V1": (-2.17, 9.09, -8.85),
     }
     reference_distance_km = 1e4
     reference_magnitude = 6.0
-    # The lock loss happens uniformly within this window around the surface-wave arrival
-    # (the window used to fit the responses), in seconds; time_unit_seconds converts
-    # to the simulation time unit
-    arrival_lag_seconds = (-300.0, 3600.0)
+    surface_wave_km_s = 3.5
+    # Timing of the losses: background-subtracted counts per (magnitude bin, phase bin)
+    timing = {
+        "magnitude_bins": [5.0, 5.5, 6.0, 6.3, 10.0],
+        "phase_bins": [-0.3, 0.0, 0.1, 0.2, 0.3, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5],
+        "counts": [
+            [0.0, 13.75, 11.5, 7.5, 5.4, 10.49, 11.39, 0.0, 46.79, 48.12],
+            [1.63, 13.11, 9.5, 5.1, 8.5, 13.79, 19.5, 21.0, 83.48, 32.52],
+            [5.61, 14.06, 7.78, 6.95, 22.22, 14.45, 7.06, 26.78, 30.28, 8.07],
+            [19.78, 73.39, 43.46, 23.21, 45.63, 9.8, 5.19, 13.99, 7.77, 2.09],
+        ],
+    }
+    timing_correlation = 0.38
     time_unit_seconds = 86400.0
+    _p_table = None
 
     def __init__(self, response=None, sites=None, site_correlation=0.0, **kwargs):
         super().__init__(**kwargs)
@@ -226,16 +242,65 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
             u[name] = ndtr(np.sqrt(rho) * site_z[site] + np.sqrt(1.0 - rho) * self.rng.standard_normal())
         return u
 
+    @classmethod
+    def arrival_times_s(cls, distance_km):
+        """Seconds after the origin of the first P arrival and of the surface waves."""
+        if cls._p_table is None:
+            import json
+            import pathlib
+            t = json.load(open(pathlib.Path(__file__).resolve().parent / "data" / "p_first_arrival_iasp91.json"))
+            cls._p_table = (np.asarray(t["distance_deg"]), np.asarray(t["first_arrival_s"]))
+        distance_km = np.asarray(distance_km, dtype=float)
+        t_p = np.interp(distance_km / 111.195, *cls._p_table)
+        t_r = distance_km / cls.surface_wave_km_s
+        return t_p, np.maximum(t_r, t_p + 1.0)
+
+    def _phase_table(self, mag):
+        """Phase bin edges and bin probabilities for an event of magnitude mag."""
+        mb = self.timing["magnitude_bins"]
+        k = int(np.clip(np.searchsorted(mb, mag, side="right") - 1, 0, len(mb) - 2))
+        w = np.asarray(self.timing["counts"][k], dtype=float)
+        return np.asarray(self.timing["phase_bins"], dtype=float), w / w.sum()
+
+    def sample_phase(self, mag, u):
+        """Phase phi for magnitude mag from a uniform u (inverse CDF; uniform within bins)."""
+        edges, p = self._phase_table(mag)
+        cdf = np.r_[0.0, np.cumsum(p)]
+        k = int(np.clip(np.searchsorted(cdf, u, side="right") - 1, 0, len(p) - 1))
+        frac = (u - cdf[k]) / p[k] if p[k] > 0 else 0.5
+        return edges[k] + frac * (edges[k + 1] - edges[k])
+
+    def loss_time_density(self, seconds_after_origin, mag, distance_km):
+        """Density [1/s] of the loss time after the origin, given that the event causes a loss
+        (arguments broadcast together)."""
+        t_p, t_r = self.arrival_times_s(distance_km)
+        phi = (np.asarray(seconds_after_origin, dtype=float) - t_p) / (t_r - t_p)
+        mb = np.asarray(self.timing["magnitude_bins"], dtype=float)
+        edges = np.asarray(self.timing["phase_bins"], dtype=float)
+        w = np.asarray(self.timing["counts"], dtype=float)
+        dens = w / w.sum(axis=1, keepdims=True) / np.diff(edges)
+        km = np.clip(np.searchsorted(mb, mag, side="right") - 1, 0, len(mb) - 2)
+        kp = np.searchsorted(edges, phi, side="right") - 1
+        inside = (kp >= 0) & (kp < len(edges) - 1)
+        km, kp = np.broadcast_arrays(km, np.clip(kp, 0, len(edges) - 2))
+        return np.where(inside, dens[km, kp], 0.0) / (t_r - t_p)
+
     def event_effects(self, components_coords):
+        from scipy.special import ndtr
         event = self.sample_event()
         delays = {}
         uniforms = self._uniforms(list(components_coords))
+        rho = self.timing_correlation
+        shared = self.rng.standard_normal()
         for name, coords in components_coords.items():
             distance_m, _, _ = gps2dist_azimuth(event["latitude"], event["longitude"], coords[0], coords[1])
-            if uniforms[name] < self.loss_probability(event["mag"], distance_m / 1000, name):
-                travel = distance_m / (self.wave_speed_km_per_dt * 1000)
-                lag = self.rng.uniform(*self.arrival_lag_seconds) / self.time_unit_seconds
-                delays[name] = max(int(np.round((travel + lag) / self.dt)), 0)
+            distance_km = distance_m / 1000
+            if uniforms[name] < self.loss_probability(event["mag"], distance_km, name):
+                u = ndtr(np.sqrt(rho) * shared + np.sqrt(1.0 - rho) * self.rng.standard_normal())
+                phi = self.sample_phase(event["mag"], u)
+                t_p, t_r = self.arrival_times_s(distance_km)
+                seconds = t_p + phi * (t_r - t_p)
+                delays[name] = max(int(np.round(seconds / self.time_unit_seconds / self.dt)), 0)
         return delays
 
 

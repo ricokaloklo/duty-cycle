@@ -366,3 +366,34 @@ def test_scaled_durations_keep_dead_time():
     # The dead time (14.4 steps) is not scaled, only the part above it
     assert lengths.min() >= 14
     assert np.isclose(lengths.mean(), 14.4 + 0.2 * 28.8, rtol=0.05)
+
+
+def test_earthquake_timing_model():
+    from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
+    eq = EQ(nmax=10, random_seed=1)
+    # Loss-time density integrates to 1 over the window
+    t_p, t_r = EQ.arrival_times_s(8000.0)
+    t = np.linspace(t_p - 0.3 * (t_r - t_p), t_p + 1.5 * (t_r - t_p), 20001)
+    for mag in (5.2, 6.5):
+        f = eq.loss_time_density(t, mag, 8000.0)
+        assert np.isclose(np.trapezoid(f, t), 1.0, atol=0.01)
+    # Large events unlock mostly near the P arrival, small ones mostly with the surface waves
+    big = np.array([eq.sample_phase(7.0, u) for u in eq.rng.random(4000)])
+    small = np.array([eq.sample_phase(5.2, u) for u in eq.rng.random(4000)])
+    assert np.mean(big < 0.4) > 0.75 and np.mean(small > 0.8) > 0.4
+    # P arrival from the IASP91 table: ~10 min at 60 degrees
+    assert 590 < EQ.arrival_times_s(60 * 111.195)[0] < 620
+
+
+def test_earthquake_losses_share_timing_across_sites():
+    from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
+    eq = EQ(nmax=10, random_seed=2, response={"H1": (20.0, 0.0, 0.0), "L1": (20.0, 0.0, 0.0)})
+    eq.dt = 1.0 / 86400  # one-second steps, time unit of a day
+    coords = {"H1": (46.455, -119.408), "L1": (30.563, -90.774)}
+    pairs = []
+    for _ in range(600):
+        d = eq.event_effects(coords)
+        pairs.append((d["H1"], d["L1"]))
+    a, b = np.array(pairs, dtype=float).T
+    # Both always lose lock (p ~ 1); their times correlate through the shared phase draw
+    assert np.corrcoef(a, b)[0, 1] > 0.3
