@@ -44,6 +44,17 @@
  ],
  "o4b": [
   {
+   "label": "LHO commissioning: moving the beam to a new spot on the output Faraday isolator",
+   "restart": "up",
+   "detectors": {
+    "H1": [
+     1401704481,
+     1402046551
+    ]
+   },
+   "source": "LHO aLOG 78281 (2024-06-06: 'we purposefully unlocked the IFO to start the process of moving the OFI spot'), 78285, 78296 (commissioning, then reverting the new spot), 78340 (observing again on 2024-06-10). The preceding outage of 2024-06-05 (unexplained lock loss and locking trouble, aLOG 78251, 78273) is not part of the break."
+  },
+  {
    "label": "LHO corner-station vent after output Faraday isolator damage",
    "restart": "up",
    "detectors": {
