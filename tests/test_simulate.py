@@ -424,6 +424,37 @@ def test_forcing_does_not_restart_outages():
     assert np.all(out[100:130] == _DOWN) and np.all(out[130:180] == _UP)
 
 
+def test_loss_intervals_only_act_while_up():
+    from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ, SharedOutages
+    from duty_cycle.simulate_network import IndependentUpDownSegmentsNetworkSimulator as Net
+
+    class Fixed:
+        """UP segments of 50 steps, DOWN segments of 40 steps."""
+        def sample_segment_lengths(self, state, size):
+            return np.full(size, 50 if state == _UP else 40)
+
+    net = Net(nmax=300, truncate_output=False)
+    # An earthquake outage [60, 120) arriving during the natural outage [50, 90): no effect
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [], [], loss_intervals=[(60, 120, _UP)])
+    assert np.all(out[50:90] == _DOWN) and np.all(out[90:140] == _UP)
+    # ... whereas a shared outage arriving during it counts its length (60) from the outage's start (50)
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [], [], anchored_intervals=[(60, 120, _UP)])
+    assert np.all(out[50:110] == _DOWN) and np.all(out[110:160] == _UP)
+    # and one shorter than the outage under way changes nothing
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [], [], anchored_intervals=[(60, 80, _UP)])
+    assert np.all(out[50:90] == _DOWN) and np.all(out[90:140] == _UP)
+    # While UP, a shared outage [20, 70) holds it DOWN for its own length
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [], [], anchored_intervals=[(20, 70, _UP)])
+    assert np.all(out[:20] == _UP) and np.all(out[20:70] == _DOWN) and np.all(out[70:120] == _UP)
+    # While UP, an earthquake outage [20, 30) lasts its own length, then UP; maintenance [25, 45)
+    # starting during it extends it
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [], [], loss_intervals=[(20, 30, _UP)])
+    assert np.all(out[20:30] == _DOWN) and np.all(out[30:80] == _UP)
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [], [(25, 45, _UP)], loss_intervals=[(20, 30, _UP)])
+    assert np.all(out[20:45] == _DOWN) and np.all(out[45:95] == _UP)
+    assert EQ.extends_outages is False and getattr(SharedOutages, "extends_outages", True) is True
+
+
 def test_earthquake_outages_from_observed_lengths():
     from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
     table = {"H1": [[1.0] * 10, [2.0] * 10, [3.0] * 10, [4.0] * 10], "L1": [[10.0] * 2, [], [], []]}

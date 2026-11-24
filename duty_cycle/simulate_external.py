@@ -205,6 +205,9 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     }
     timing_correlation = 0.38
     time_unit_seconds = 86400.0
+    # An earthquake outage is a lock loss: it only happens to a locked detector, and an earthquake
+    # during an outage does not lengthen it (the fitted relock durations already include that)
+    extends_outages = False
     _p_table = None
     _outage_table = None
 
@@ -291,7 +294,10 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         """Length [h] of an earthquake outage of component_name for an event of magnitude mag, or None."""
         if component_name in self.outage_samples:
             hours, mags = self.outage_samples[component_name]
-            nearest = np.argsort(np.abs(mags - mag), kind="stable")[:min_count]
+            # The min_count nearest in magnitude, all of those tied with the last one included
+            dist = np.abs(mags - mag)
+            cut = np.partition(dist, min(min_count, len(dist)) - 1)[min(min_count, len(dist)) - 1]
+            nearest = np.flatnonzero(dist <= cut + 1e-9)
             return float(hours[self.rng.choice(nearest)])
         bins = self._load_outages()["magnitude_bins"]
         table = self.outage_hours.get(component_name)
@@ -583,7 +589,9 @@ class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance
     common environmental cause (e.g. high microseism from ocean storms keeping both LIGO sites
     from relocking). Each episode resamples an observed one: every detector it covers goes down
     at its own offset from the episode's start and stays down for its own observed outage
-    length, then is UP (an outage already under way is only extended if it would end earlier).
+    length, then is UP. An outage already under way becomes part of the episode: it lasts at
+    least the episode's outage length counted from its own start (the observed lengths run from
+    each detector's own lock loss).
 
     Episodes occur as a Poisson process (the "rate" parameter, per unit time), thinned by
     month_weights (12 relative weights, January first) when given, which needs start_gps (GPS
@@ -593,7 +601,8 @@ class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance
     Parameters
     ----------
     episodes : list of dict
-        Each {role: [offset_s, duration_s]} for the detectors (roles) it covers.
+        Each {role: [[offset_s, duration_s], ...]} for the detectors (roles) it covers: the
+        outages of that detector in the episode (a single [offset_s, duration_s] also works).
     roles : dict
         Component name -> role (detector of the episodes) whose outages it follows.
     month_weights : list of 12 float or None, optional
@@ -623,8 +632,11 @@ class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance
         for name in components_coords:
             role = self.roles.get(name)
             if role in episode:
-                offset, duration = episode[role]
-                effects[name] = (int(round(offset / step_s)), max(int(round(duration / step_s)), 1), _UP)
+                outages = episode[role]
+                if np.ndim(outages) == 1:
+                    outages = [outages]
+                effects[name] = [(int(round(offset / step_s)), max(int(round(duration / step_s)), 1), _UP)
+                                 for offset, duration in outages]
         return effects
 
 

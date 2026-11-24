@@ -281,6 +281,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         """
         forced = {name: [] for name in self.components}
         self._event_intervals = {name: [] for name in self.components}
+        self._loss_intervals = {name: [] for name in self.components}
         for disturbance_name, series in disturbance_outputs.items():
             component_names = self.disturbed_components.get(disturbance_name, [])
             if len(component_names) == 0:
@@ -296,12 +297,16 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                 for idx in event_idxs:
                     disturbance.current_step = idx  # e.g. for seasonally modulated events
                     effects = disturbance.event_effects(component_coords)
+                    # Outages of their own length: those of disturbances with extends_outages = False
+                    # (earthquakes) only happen to a locked detector, the others (shared outages) also
+                    # extend an outage under way (see _simulate_component_with_forcing)
+                    store = self._event_intervals if getattr(disturbance, "extends_outages", True) else self._loss_intervals
                     for name, effect in effects.items():
-                        if isinstance(effect, tuple):
-                            # A shared outage: held DOWN, then restart
-                            delay, hold, restart = effect
-                            if idx + delay < self.nmax:
-                                self._event_intervals[name].append((idx + delay, idx + delay + hold, restart))
+                        if isinstance(effect, (tuple, list)):
+                            # Outages of their own length (one tuple, or a list of them): held DOWN, then restart
+                            for delay, hold, restart in ([effect] if isinstance(effect, tuple) else effect):
+                                if idx + delay < self.nmax:
+                                    store[name].append((idx + delay, idx + delay + hold, restart))
                         elif idx + effect < self.nmax:
                             forced[name].append(idx + effect)
             else:
@@ -310,29 +315,45 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         return {name: np.unique(np.asarray(steps, dtype=np.int64)) for name, steps in forced.items()}
 
     def _simulate_component_with_forcing(self, component, initial_state, forced_steps, forced_intervals=(),
-                                         duration_scales=None):
+                                         duration_scales=None, loss_intervals=(), anchored_intervals=()):
         """
         Draw the segments of one component, subject to external forcing.
 
-        While the component is UP, a forced step (e.g. an earthquake) ends the lock and starts
-        a new DOWN segment, and a forced interval (start, end, restart_state) (maintenance, a
-        planned break, a scheduled exit) holds it DOWN over [start, end) and then starts a
-        fresh segment in restart_state. While it is DOWN, forcing does not restart the outage:
-        a forced step has no effect (the detector is already unlocked), and a forced interval
-        only matters if it ends after the outage would, in which case the component stays DOWN
-        until the interval's end and then restarts in restart_state. Long outages therefore run
-        through maintenance windows and later earthquakes, as observed. Intervals that overlap
-        are merged, the latest end winning.
+        While the component is UP, a forced step (e.g. a weak earthquake) ends the lock and
+        starts a new DOWN segment, and a forced interval (start, end, restart_state)
+        (maintenance, a planned break, a scheduled exit) holds it DOWN over [start, end) and
+        then starts a fresh segment in restart_state. While it is DOWN, forcing does not restart
+        the outage: a forced step has no effect (the detector is already unlocked), and a forced
+        interval only matters if it ends after the outage would, in which case the component
+        stays DOWN until the interval's end and then restarts in restart_state. Long outages
+        therefore run through maintenance windows, as observed (the fits censor an outage at the
+        start of such a window). Intervals that overlap are merged, the latest end winning.
+
+        loss_intervals and anchored_intervals (start, end, restart_state) are outages of their
+        own length that start with a lock loss; while the component is UP both act alike: an
+        outage of that length, then restart_state. They differ while it is DOWN, following how
+        the corresponding outages were measured (by the outage they start):
+        - loss_intervals (earthquake outages) have no effect: an earthquake during an outage is
+          part of it, and the fitted DOWN durations include such outages at full length;
+        - anchored_intervals (shared outages) are counted from the start of the outage under way,
+          which ends no earlier than outage start + their length: an outage overlapping an
+          episode is part of the episode, whose observed lengths run from the detector's own loss.
+        Once started, these outages are extended by forced intervals that outlast them.
 
         duration_scales, if given, is {"up": array, "down": array} of per-step multipliers
         (from condition processes) applied to segments starting at that step.
         """
+        big = np.iinfo(np.int64).max
         steps = np.unique(np.asarray(forced_steps, dtype=np.int64))
-        intervals = sorted((int(a), int(b), int(st)) for a, b, st in forced_intervals if int(b) > int(a))
-        if len(steps) == 0 and len(intervals) == 0 and duration_scales is None:
+        clean = lambda x: sorted((int(a), int(b), int(st)) for a, b, st in x if int(b) > int(a))
+        intervals, losses, anchored = clean(forced_intervals), clean(loss_intervals), clean(anchored_intervals)
+        if len(steps) == 0 and not intervals and not losses and not anchored and duration_scales is None:
             states, lengths = component.simulate_segment_lengths(initial_state, self.nmax)
             return np.repeat(states, lengths)
         starts = np.array([a for a, _, _ in intervals], dtype=np.int64)
+        own = sorted(losses + anchored)  # outages of their own length, when UP
+        own_starts = np.array([a for a, _, _ in own], dtype=np.int64)
+        anchored_starts = np.array([a for a, _, _ in anchored], dtype=np.int64)
 
         def merged(k):
             """End and restart state of interval k merged with those starting before its end."""
@@ -346,36 +367,56 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
 
         output = np.empty(self.nmax, dtype=int)
         t, state = 0, initial_state
+        outage_start = 0
+        preset = None  # (end, restart) of an outage of its own length
         while t < self.nmax:
-            if duration_scales is None:
-                end = t + int(component.sample_segment_lengths(state, 1)[0])
+            if preset is not None:
+                (end, down_restart), preset = preset, None
             else:
-                scale = duration_scales["up" if state == _UP else "down"][t]
-                end = t + int(component.sample_segment_lengths_scaled(state, 1, scale)[0])
+                down_restart = _UP
+                if duration_scales is None:
+                    end = t + int(component.sample_segment_lengths(state, 1)[0])
+                else:
+                    scale = duration_scales["up" if state == _UP else "down"][t]
+                    end = t + int(component.sample_segment_lengths_scaled(state, 1, scale)[0])
             k = int(np.searchsorted(starts, t, side="left"))  # first interval starting at or after t
             if state == _UP:
                 i = int(np.searchsorted(steps, t, side="left"))
-                f_step = steps[i] if i < len(steps) else np.iinfo(np.int64).max
-                f_int = intervals[k][0] if k < len(intervals) else np.iinfo(np.int64).max
-                f = min(f_step, f_int)
+                f_step = steps[i] if i < len(steps) else big
+                f_int = intervals[k][0] if k < len(intervals) else big
+                j = int(np.searchsorted(own_starts, t, side="left"))
+                f_own = own[j][0] if j < len(own) else big
+                f = min(f_step, f_int, f_own)
                 if f > end:
                     output[t:min(end, self.nmax)] = _UP
-                    t, state = end, _DOWN
+                    t, state, outage_start = end, _DOWN, end
                     continue
                 output[t:min(f, self.nmax)] = _UP
+                outage_start = f
                 if f_int == f:
                     hold_end, restart, _ = merged(k)
                     output[f:min(hold_end, self.nmax)] = _DOWN
                     t, state = hold_end, restart
+                elif f_own == f:
+                    t, state = f, _DOWN
+                    preset = (own[j][1], own[j][2])
                 else:
                     t, state = f, _DOWN  # a fresh outage starts at the forced loss
                 continue
-            # DOWN: only intervals that outlast the outage extend it
-            hold_end, restart = end, _UP
-            while k < len(intervals) and intervals[k][0] < hold_end:
-                b, st, k = merged(k)
-                if b > hold_end:
-                    hold_end, restart = b, st
+            # DOWN: intervals that outlast the outage extend it, anchored ones from its start
+            hold_end, restart = end, down_restart
+            changed = True
+            while changed:
+                changed = False
+                while k < len(intervals) and intervals[k][0] < hold_end:
+                    b, st, k = merged(k)
+                    if b > hold_end:
+                        hold_end, restart, changed = b, st, True
+                lo = int(np.searchsorted(anchored_starts, t, side="left"))
+                hi = int(np.searchsorted(anchored_starts, hold_end, side="left"))
+                for a_, b_, st_ in anchored[lo:hi]:
+                    if outage_start + (b_ - a_) > hold_end:
+                        hold_end, restart, changed = outage_start + (b_ - a_), st_, True
             output[t:min(hold_end, self.nmax)] = _DOWN
             t, state = hold_end, restart
         return output
@@ -415,7 +456,8 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         for component_name, conds in covering.items():
             component = self.components[component_name]
             # Forced losses (shocks, earthquakes, shared outages) cut locks independently of the condition
-            nforced = len(forced[component_name]) + len(self._event_intervals[component_name])
+            nforced = (len(forced[component_name]) + len(self._event_intervals[component_name])
+                       + len(self._loss_intervals[component_name]))
             dist_up, dist_down = component.duration_distribution(_UP), component.duration_distribution(_DOWN)
             up_scale, down_scale = joint_condition_factors(
                 [c for c, _ in conds], [sr for _, sr in conds], dist_up.mean(), dist_down.mean(),
@@ -431,8 +473,8 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             if initial_state not in (_UP, _DOWN):
                 raise ValueError(f"initial state must be either _UP or _DOWN for {name}")
             output[name] = self._simulate_component_with_forcing(
-                component, initial_state, forced[name], intervals[name] + self._event_intervals[name],
-                duration_scales=scales.get(name),
+                component, initial_state, forced[name], intervals[name], duration_scales=scales.get(name),
+                loss_intervals=self._loss_intervals[name], anchored_intervals=self._event_intervals[name],
             )
 
         # Keep the same key order as the step-wise simulation

@@ -177,6 +177,15 @@ def test_shared_outages_switch_and_roles(fake_templates):
     assert fut.network.disturbed_components["shared_outages"] == ["E1", "E2"]
 
 
+def test_shared_outage_episode_with_several_outages():
+    from duty_cycle.simulate_external import SharedOutages
+    sh = SharedOutages(nmax=10, random_seed=1, roles={"H1": "H1", "L1": "L1"},
+                       episodes=[{"H1": [[0.0, 3600.0], [7200.0, 1800.0]], "L1": [[600.0, 4 * 3600.0]]}])
+    sh.dt = 60.0 / 86400
+    eff = sh.event_effects({"H1": None, "L1": None})
+    assert eff["H1"] == [(0, 60, _UP), (120, 30, _UP)] and eff["L1"] == [(10, 240, _UP)]
+
+
 def test_shared_outage_presets():
     names = generate.available_shared_outage_presets()
     assert "ligo" in names and "o4a" in names
