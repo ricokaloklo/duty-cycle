@@ -174,7 +174,9 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     of the event's magnitude bin (`timing`), with the detectors' draws correlated through a
     Gaussian copula (`timing_correlation`), so that a strong event tends to unlock several sites
     at the same phase, as observed. Detectors sharing an event lose lock together, which
-    correlates the network.
+    correlates the network. The outage that follows is an earthquake outage, drawn from the
+    observed ones of the detector in the event's magnitude bin (about twice as long as an
+    ordinary relock, and longer for larger events), see __init__.
 
     The default responses and timing were fitted to O1-O4b lock losses (timelines with gaps
     under 15 min bridged, decided outages excluded) in a window from 2 min before t_P to an hour
@@ -204,12 +206,33 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     timing_correlation = 0.38
     time_unit_seconds = 86400.0
     _p_table = None
+    _outage_table = None
 
-    def __init__(self, response=None, sites=None, site_correlation=0.0, **kwargs):
+    def __init__(self, response=None, sites=None, site_correlation=0.0, outage_hours=None, separate_outages=True,
+                 outage_samples=None, outage_min_probability=0.5, **kwargs):
         super().__init__(**kwargs)
         self.response = dict(self.default_response)
         if response is not None:
             self.response.update(response)
+        # Earthquake outages last longer than ordinary relocks (the ground keeps moving), and
+        # longer for larger events. A loss induced by an event whose loss probability exceeds
+        # outage_min_probability (as in the fits, which leave these outages out of the relock
+        # distribution) starts an earthquake outage, after which the detector is UP:
+        # - outage_samples = {name: {"hours": [...], "magnitudes": [...]}} (e.g. a template's own
+        #   run): one of the 5 observed outages closest in magnitude to the event;
+        # - otherwise the observed outages of the detector in the event's magnitude bin, pooled
+        #   over runs (data/earthquake_outages.json; outage_hours = {name: [list per bin]}
+        #   overrides it, and a detector without its own uses all detectors pooled).
+        # Weaker events, and separate_outages=False, give an ordinary relock.
+        self.separate_outages = separate_outages
+        self.outage_min_probability = outage_min_probability
+        self.outage_samples = {
+            name: (np.asarray(v["hours"], dtype=float), np.asarray(v["magnitudes"], dtype=float))
+            for name, v in (outage_samples or {}).items() if len(v["hours"]) >= 5
+        }
+        self.outage_hours = dict(self._load_outages()["hours"])
+        if outage_hours is not None:
+            self.outage_hours.update(outage_hours)
         # Detectors at the same site feel the same shaking: their losses are coupled through a
         # Gaussian copula with correlation site_correlation (0: independent, 1: nested)
         self.sites = dict(sites) if sites is not None else {}
@@ -255,6 +278,38 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         t_r = distance_km / cls.surface_wave_km_s
         return t_p, np.maximum(t_r, t_p + 1.0)
 
+    @classmethod
+    def _load_outages(cls):
+        if cls._outage_table is None:
+            import json
+            import pathlib
+            path = pathlib.Path(__file__).resolve().parent / "data" / "earthquake_outages.json"
+            cls._outage_table = json.load(open(path)) if path.exists() else {"magnitude_bins": [5.0, 10.0], "hours": {}}
+        return cls._outage_table
+
+    def sample_outage_hours(self, mag, component_name, min_count=5):
+        """Length [h] of an earthquake outage of component_name for an event of magnitude mag, or None."""
+        if component_name in self.outage_samples:
+            hours, mags = self.outage_samples[component_name]
+            nearest = np.argsort(np.abs(mags - mag), kind="stable")[:min_count]
+            return float(hours[self.rng.choice(nearest)])
+        bins = self._load_outages()["magnitude_bins"]
+        table = self.outage_hours.get(component_name)
+        if table is None:
+            if not self.outage_hours:
+                return None
+            table = [sum((t[j] for t in self.outage_hours.values()), []) for j in range(len(bins) - 1)]
+        k = int(np.clip(np.searchsorted(bins, mag, side="right") - 1, 0, len(table) - 1))
+        lo, hi = k, k + 1
+        values = list(table[k])
+        while len(values) < min_count and (lo > 0 or hi < len(table)):
+            # Widen a sparse bin with its neighbours
+            if lo > 0:
+                lo -= 1; values += table[lo]
+            if len(values) < min_count and hi < len(table):
+                values += table[hi]; hi += 1
+        return float(self.rng.choice(values)) if values else None
+
     def _phase_table(self, mag):
         """Phase bin edges and bin probabilities for an event of magnitude mag."""
         mb = self.timing["magnitude_bins"]
@@ -295,12 +350,21 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         for name, coords in components_coords.items():
             distance_m, _, _ = gps2dist_azimuth(event["latitude"], event["longitude"], coords[0], coords[1])
             distance_km = distance_m / 1000
-            if uniforms[name] < self.loss_probability(event["mag"], distance_km, name):
+            p_loss = self.loss_probability(event["mag"], distance_km, name)
+            if uniforms[name] < p_loss:
                 u = ndtr(np.sqrt(rho) * shared + np.sqrt(1.0 - rho) * self.rng.standard_normal())
                 phi = self.sample_phase(event["mag"], u)
                 t_p, t_r = self.arrival_times_s(distance_km)
                 seconds = t_p + phi * (t_r - t_p)
-                delays[name] = max(int(np.round(seconds / self.time_unit_seconds / self.dt)), 0)
+                delay = max(int(np.round(seconds / self.time_unit_seconds / self.dt)), 0)
+                strong = self.separate_outages and p_loss > self.outage_min_probability
+                hours = self.sample_outage_hours(event["mag"], name) if strong else None
+                if hours is None:
+                    delays[name] = delay
+                else:
+                    # An earthquake outage: held DOWN for the drawn length, then UP
+                    hold = max(int(np.round(hours * 3600 / self.time_unit_seconds / self.dt)), 1)
+                    delays[name] = (delay, hold, _UP)
         return delays
 
 

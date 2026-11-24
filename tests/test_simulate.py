@@ -170,6 +170,7 @@ def test_magnitude_dependent_network_segment_matches_stepwise():
             disturbed_components={"eq": ["H1", "L1"]},
         )
         net.disturbances["eq"].wave_speed_km_per_dt = 3.5 * 86400
+        net.disturbances["eq"].separate_outages = False  # the step-wise reference has no outage lengths
         return net
     params = [0.5, 1.5, 0.0, 0.01, 1.0, 0.002] * 2 + [60.0]
     net = make(13)
@@ -387,7 +388,7 @@ def test_earthquake_timing_model():
 
 def test_earthquake_losses_share_timing_across_sites():
     from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
-    eq = EQ(nmax=10, random_seed=2, response={"H1": (20.0, 0.0, 0.0), "L1": (20.0, 0.0, 0.0)})
+    eq = EQ(nmax=10, random_seed=2, response={"H1": (20.0, 0.0, 0.0), "L1": (20.0, 0.0, 0.0)}, separate_outages=False)
     eq.dt = 1.0 / 86400  # one-second steps, time unit of a day
     coords = {"H1": (46.455, -119.408), "L1": (30.563, -90.774)}
     pairs = []
@@ -421,3 +422,31 @@ def test_forcing_does_not_restart_outages():
     out = net._simulate_component_with_forcing(Fixed(), _UP, [20], [(100, 130, _UP)])
     assert np.all(out[:20] == _UP) and np.all(out[20:60] == _DOWN) and np.all(out[60:100] == _UP)
     assert np.all(out[100:130] == _DOWN) and np.all(out[130:180] == _UP)
+
+
+def test_earthquake_outages_from_observed_lengths():
+    from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
+    table = {"H1": [[1.0] * 10, [2.0] * 10, [3.0] * 10, [4.0] * 10], "L1": [[10.0] * 2, [], [], []]}
+    eq = EQ(nmax=10, random_seed=3, response={"H1": (20.0, 0.0, 0.0), "L1": (20.0, 0.0, 0.0), "X1": (20.0, 0.0, 0.0)},
+            outage_hours=table)
+    eq.dt = 60.0 / 86400  # one-minute steps
+    assert eq.sample_outage_hours(6.7, "H1") == 3.0
+    # A sparse bin is widened with its neighbours; an unknown detector uses all detectors pooled
+    assert eq.sample_outage_hours(5.5, "L1") == 10.0  # only L1 values exist for L1, whatever the bin
+    assert eq.sample_outage_hours(7.5, "X1") in (4.0, 10.0)
+    d = eq.event_effects({"H1": (46.455, -119.408)})
+    delay, hold, restart = d["H1"]
+    assert restart == _UP and hold in (60, 120, 180, 240)
+
+
+def test_earthquake_outages_from_run_samples_and_threshold():
+    from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
+    samples = {"H1": {"hours": [1, 2, 3, 4, 5, 6, 7, 8], "magnitudes": [5.0, 5.2, 5.4, 5.6, 6.5, 6.7, 6.9, 7.1]}}
+    eq = EQ(nmax=10, random_seed=4, outage_samples=samples)
+    # The 5 outages closest in magnitude to M7.0 are those of M6.5-7.1 and M5.6
+    assert {eq.sample_outage_hours(7.0, "H1") for _ in range(200)} == {4.0, 5.0, 6.0, 7.0, 8.0}
+    # A weak event (loss probability below the threshold) gives an ordinary relock
+    eq2 = EQ(nmax=10, random_seed=5, response={"H1": (-0.5, 0.0, 0.0)}, outage_samples=samples)  # p ~ 0.38
+    eq2.dt = 60.0 / 86400
+    effects = [eq2.event_effects({"H1": (46.455, -119.408)}) for _ in range(300)]
+    assert any("H1" in d for d in effects) and all(not isinstance(d.get("H1", 0), tuple) for d in effects)

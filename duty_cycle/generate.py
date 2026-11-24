@@ -85,6 +85,8 @@ def load_template(name):
         "posterior": pd.read_csv(FIT_DIR / meta["file"]),
         # Empirical tails of the durations, in hours (optional)
         "tails": meta.get("tails", {}),
+        # Observed earthquake outages of the run, {"hours": [...], "magnitudes": [...]} (optional)
+        "earthquake_outages": meta.get("earthquake_outages"),
     }
 
 
@@ -259,6 +261,10 @@ class NetworkGenerator:
         disturbances, disturbed = {}, {}
         if earthquakes:
             kwargs = {"response": earthquake_response}
+            # Earthquake outages from each detector's own template run (see the earthquake model)
+            samples = {name: t["earthquake_outages"] for name, t in self.templates.items() if t.get("earthquake_outages")}
+            if samples:
+                kwargs["outage_samples"] = samples
             if earthquake_catalog is not None:
                 kwargs["catalog_path"] = earthquake_catalog
             disturbances["earthquakes"] = functools.partial(MagnitudeDependentTeleseismicActivity, **kwargs)

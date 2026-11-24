@@ -153,7 +153,13 @@ Measured on the GWOSC timelines in `duty_cycle/data` (analysis scripts are kept 
   unlocked H1 698 s after the origin, the surface waves arrived after 2359 s), while M<6 events
   mostly do so with the surface waves. The simulation draws the loss time from these observed
   phases, correlated between the detectors of an event, so strong events unlock several sites
-  within minutes, as observed.
+  within minutes, as observed. The outage that follows a strong event (loss probability > 0.5)
+  lasts about twice as long as an ordinary relock (median 2.5-5 h against 1.1-2.2 h) and grows
+  with magnitude: the relock fits leave these outages out, and the simulation draws them from the
+  run's own earthquake outages closest in magnitude (`earthquake_outages` in the templates).
+- **Forcing during an outage.** A forced loss (earthquake, shock) does not restart an outage that
+  is already under way, and maintenance, scheduled exits and planned breaks only extend an outage
+  that would end earlier: long outages run through Tuesday maintenance, as observed.
 - **Decided outages.** Vents and long commissioning breaks (from the public logbooks) are planned
   breaks; calibration measurements and commissioning slots are scheduled exits: lock ends within
   30 s of the half hour (UTC) and lock ends within 10 min of another detector's that no earthquake
@@ -172,23 +178,24 @@ real timelines, both with gaps under 15 min bridged; real value, then simulated 
 
 | Statistic | O1 | O2 | O3A | O3B | O4A | O4B |
 | --- | --- | --- | --- | --- | --- | --- |
-| H1 duty factor | 0.598 / 0.625 [0.576, 0.665] | 0.592 / 0.610 [0.582, 0.638] | 0.712 / 0.721 [0.689, 0.742] | 0.787 / 0.781 [0.755, 0.800] | 0.676 / 0.683 [0.665, 0.711] | 0.485 / 0.509 [0.484, 0.530] |
-| L1 duty factor | 0.515 / 0.551 [0.496, 0.600] | 0.575 / 0.594 [0.565, 0.613] | 0.758 / 0.771 [0.746, 0.790] | 0.774 / 0.767 [0.741, 0.801] | 0.691 / 0.730 [0.694, 0.759] * | 0.682 / 0.699 [0.675, 0.719] |
-| V1 duty factor | | | 0.764 / 0.762 [0.731, 0.786] | 0.760 / 0.753 [0.711, 0.779] | | 0.710 / 0.706 [0.675, 0.729] |
-| H1 locks | 244 / 248 [220, 280] | 430 / 458 [417, 490] | 328 / 333 [302, 363] | 260 / 264 [240, 298] | 534 / 538 [487, 568] | 699 / 680 [637, 720] |
-| L1 locks | 328 / 350 [321, 383] | 667 / 684 [645, 745] | 391 / 411 [380, 446] | 229 / 267 [247, 294] * | 425 / 458 [410, 496] | 530 / 530 [488, 577] |
-| V1 locks | | | 509 / 504 [451, 560] | 399 / 406 [355, 455] | | 544 / 523 [480, 565] |
-| H1&L1 both UP | 0.386 / 0.360 [0.317, 0.404] | 0.443 / 0.431 [0.403, 0.458] | 0.586 / 0.586 [0.551, 0.613] | 0.659 / 0.632 [0.607, 0.659] | 0.536 / 0.531 [0.500, 0.556] | 0.384 / 0.382 [0.359, 0.410] |
-| >=2 detectors UP | | | 0.820 / 0.826 [0.802, 0.843] | 0.849 / 0.843 [0.828, 0.857] | | 0.679 / 0.691 [0.669, 0.709] |
-| no detector UP | 0.273 / 0.189 [0.160, 0.225] * | 0.276 / 0.226 [0.218, 0.240] * | 0.031 / 0.027 [0.021, 0.034] | 0.035 / 0.024 [0.020, 0.031] * | 0.169 / 0.116 [0.105, 0.128] * | 0.114 / 0.071 [0.063, 0.080] * |
-| L1 weekly DF std | 0.117 / 0.095 [0.073, 0.119] | 0.240 / 0.207 [0.197, 0.218] * | 0.123 / 0.066 [0.049, 0.089] * | 0.113 / 0.084 [0.066, 0.105] * | 0.169 / 0.098 [0.078, 0.119] * | 0.209 / 0.199 [0.192, 0.209] * |
-| H1-L1 losses within 10 min | 28 / 24 [16, 29] | 45 / 52 [41, 63] | 48 / 44 [35, 51] | 41 / 38 [33, 48] | 70 / 58 [45, 67] * | 77 / 63 [52, 73] * |
+| H1 duty factor | 0.598 / 0.574 [0.526, 0.623] | 0.592 / 0.544 [0.480, 0.610] | 0.712 / 0.704 [0.679, 0.740] | 0.787 / 0.774 [0.744, 0.798] | 0.676 / 0.650 [0.628, 0.677] | 0.485 / 0.486 [0.461, 0.516] |
+| L1 duty factor | 0.515 / 0.479 [0.419, 0.527] | 0.575 / 0.564 [0.536, 0.586] | 0.758 / 0.755 [0.726, 0.785] | 0.774 / 0.730 [0.686, 0.769] * | 0.691 / 0.665 [0.615, 0.700] | 0.682 / 0.677 [0.650, 0.705] |
+| V1 duty factor | |  | 0.764 / 0.760 [0.733, 0.789] | 0.760 / 0.747 [0.708, 0.789] | | 0.710 / 0.703 [0.672, 0.723] |
+| H1 locks | 244 / 224 [199, 254] | 430 / 404 [360, 462] | 328 / 325 [296, 353] | 260 / 266 [245, 302] | 534 / 510 [471, 544] | 699 / 648 [611, 697] * |
+| L1 locks | 328 / 302 [268, 331] | 667 / 648 [600, 704] | 391 / 406 [376, 448] | 229 / 257 [229, 288] | 425 / 417 [377, 471] | 530 / 516 [464, 558] |
+| V1 locks | |  | 509 / 499 [452, 559] | 399 / 396 [355, 447] | | 544 / 526 [479, 568] |
+| H1&L1 both UP | 0.386 / 0.303 [0.258, 0.337] * | 0.443 / 0.374 [0.320, 0.419] * | 0.586 / 0.571 [0.535, 0.609] | 0.659 / 0.599 [0.564, 0.638] * | 0.536 / 0.467 [0.419, 0.504] * | 0.384 / 0.359 [0.337, 0.392] |
+| >=2 detectors UP | |  | 0.820 / 0.812 [0.788, 0.830] | 0.849 / 0.826 [0.805, 0.845] * | | 0.679 / 0.667 [0.646, 0.692] |
+| no detector UP | 0.273 / 0.254 [0.214, 0.291] | 0.276 / 0.265 [0.241, 0.291] | 0.031 / 0.035 [0.029, 0.043] | 0.035 / 0.031 [0.023, 0.039] | 0.169 / 0.152 [0.132, 0.173] | 0.114 / 0.079 [0.070, 0.091] * |
+| L1 weekly DF std | 0.117 / 0.118 [0.092, 0.142] | 0.240 / 0.205 [0.195, 0.217] * | 0.123 / 0.094 [0.052, 0.133] | 0.113 / 0.110 [0.083, 0.144] | 0.169 / 0.146 [0.105, 0.188] | 0.209 / 0.200 [0.193, 0.210] |
+| H1-L1 losses within 10 min | 28 / 18 [11, 24] * | 45 / 43 [34, 54] | 48 / 44 [36, 52] | 41 / 39 [32, 46] | 70 / 47 [40, 59] * | 77 / 60 [48, 71] * |
 
-Without conditions the weekly variability and the time with no detector UP are too low (bad
-stretches are not shared); the calibrated conditions below address this. The real H1-L1 losses
-within 10 min are coordinated exits (12-58 per run) and earthquakes that took down both sites (10-27
-per run), with 0-4 others; with the loss times at the observed phases of the seismic waves the
-simulations reproduce them (O4a and O4b slightly low). L1's O4a duty factor comes out 4 points high.
+Duty factors are reproduced (O3b L1 slightly low). The detectors are less dependent in the
+simulations than in reality: H1 and L1 are both UP too rarely in four runs and, in O4b, no detector
+UP too rarely (bad stretches are not shared without conditions; the calibrated conditions below
+address part of this). The real H1-L1 losses within 10 min are coordinated exits (12-58 per run)
+and earthquakes that took down both sites (10-27 per run), with 0-4 others; the simulations
+reproduce them in O2-O3b and fall short by ~20 in O4a and O4b.
 
 ### O3 and O4b HLV networks with calibrated conditions
 
@@ -214,15 +221,16 @@ fixed outages in the simulations, at their real times.
 
 | Statistic | O3 real | O3 simulated | O4b real | O4b simulated |
 | --- | --- | --- | --- | --- |
-| Weekly DF corr H1-L1 | -0.32 | 0.12 [-0.14, 0.39] * | 0.05 | 0.31 [0.06, 0.51] * |
-| Weekly DF corr H1-V1 | -0.24 | 0.16 [-0.21, 0.54] * | 0.23 | 0.15 [-0.02, 0.33] |
-| Weekly DF corr L1-V1 | 0.44 | 0.06 [-0.19, 0.42] * | 0.19 | -0.02 [-0.25, 0.29] |
-| Weekly DF spread L1 | 0.107 | 0.081 [0.058, 0.112] | 0.192 | 0.177 [0.157, 0.197] |
-| Consecutive-lock correlation | 0.10 | 0.06 [0.00, 0.13] | 0.12 | 0.08 [0.02, 0.18] |
-| P(both DOWN)/indep. L1-V1 | 1.13 | 1.13 [1.00, 1.26] | 1.52 | 1.23 [1.09, 1.35] * |
-| Duty factor H1 / L1 / V1 | 0.75 / 0.77 / 0.76 | 0.75 / 0.77 / 0.76 | 0.49 / 0.68 / 0.71 | 0.51 / 0.71 / 0.72 |
-| KM relock V1 S(1 h) | 0.39 | 0.37 [0.33, 0.43] | 0.63 | 0.61 [0.53, 0.67] |
-| Statistics outside the 90% band (of 30) | | 4 (8 without conditions) | | 3 (9 without conditions) |
+| Weekly DF corr H1-L1 | -0.32 | 0.09 [-0.15, 0.46] * | 0.05 | 0.32 [0.03, 0.46] |
+| Weekly DF corr H1-V1 | -0.24 | 0.10 [-0.24, 0.67] | 0.23 | 0.14 [-0.10, 0.33] |
+| Weekly DF corr L1-V1 | 0.44 | 0.11 [-0.19, 0.52] | 0.19 | -0.04 [-0.28, 0.26] |
+| Weekly DF spread L1 | 0.107 | 0.113 [0.077, 0.150] | 0.192 | 0.188 [0.152, 0.215] |
+| Consecutive-lock correlation | 0.10 | 0.08 [0.02, 0.20] | 0.12 | 0.08 [0.01, 0.17] |
+| P(both DOWN)/indep. H1-L1 | 1.81 | 1.60 [1.45, 1.87] | 1.33 | 1.23 [1.13, 1.32] * |
+| P(both DOWN)/indep. L1-V1 | 1.13 | 1.18 [1.05, 1.41] | 1.52 | 1.21 [1.09, 1.36] * |
+| Duty factor H1 / L1 / V1 | 0.75 / 0.77 / 0.76 | 0.74 / 0.75 / 0.76 | 0.49 / 0.68 / 0.71 | 0.49 / 0.69 / 0.71 |
+| KM relock V1 S(1 h) | 0.39 | 0.38 [0.33, 0.43] | 0.63 | 0.62 [0.57, 0.68] |
+| Statistics outside the 90% band (of 30) | | 5 (8 without conditions) | | 5 (7 without conditions) |
 
 - In O3 H1's weekly duty factor anticorrelates with L1's and V1's (bad weeks of one detector were
   good weeks of the other). Shared conditions can only correlate detectors positively, and the model
@@ -230,13 +238,17 @@ fixed outages in the simulations, at their real times.
   would explain it (coordination between the sites aligns downtime); the bad weeks were local
   weather and power outages.
 - In O4b the decided outages alone (planned breaks, with H1 and L1 both down in late October, and
-  coordinated scheduled exits) give a weekly H1-L1 correlation of +0.30 [0.16, 0.42] without
+  coordinated scheduled exits) give a weekly H1-L1 correlation of +0.27 [0.07, 0.41] without
   conditions, while the real value is 0.05: once they are accounted for, H1 and L1 again vary in
   opposite directions from week to week, which the model cannot produce.
-- In O4b L1 and Virgo are down together more often than simulated (P(both DOWN) 1.52 times the
-  independent value, simulated 1.23 [1.09, 1.35]).
+- In O4b all three pairs are down together more often than simulated (P(both DOWN) 1.33, 1.28 and
+  1.52 times the independent value for H1-L1, H1-V1 and L1-V1, simulated ~1.2).
 - With the short gaps bridged, Virgo's relocks are reproduced (in O4b 63% last over an hour,
-  simulated 61%; with the dropouts counted as lock losses the fit gave 36% against 54%).
+  simulated 62%; with the dropouts counted as lock losses the fit gave 36% against 54%).
+- With a 90% band, a perfect model leaves ~3 of 30 statistics outside; the persistent misfits are
+  the shared downtime above and the week-to-week H1-L1 correlation, which is not consistently
+  negative but more variable between runs than simulated (real values at the 58th, 78th, 3rd, 5th,
+  97th and 5th percentiles of the no-condition simulations for O1-O4b).
 
 ### Collocated detectors (site-level coupling, a test on S5)
 
@@ -249,8 +261,9 @@ of that coupling without changing each detector's duty factor: 20% simultaneous 
 
 Known limitations:
 
-- Without conditions the time with no detector UP is too low (e.g. O4b 0.07 vs 0.11): bad
-  stretches are not shared. Calibrated conditions exist for O3 and O4b only.
+- The detectors are less dependent than in reality (both UP too rarely, P(both DOWN) too low in
+  O4b, no detector UP too rarely without conditions). Calibrated conditions exist for O3 and O4b
+  only.
 - Without conditions, week-to-week variability is too low and detectors do not vary together (S5:
   weekly duty factors of H1 and H2 correlate at +0.68 and of H1 and L1 at +0.60; simulated ~0.2 and
   ~0). Condition processes fix this, but they rescale whole duration distributions: on S5 the
