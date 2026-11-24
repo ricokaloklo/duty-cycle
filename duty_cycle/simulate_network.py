@@ -191,9 +191,19 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                         cont_up_time_dict[name],
                         cont_down_time_dict[name],
                     )
+            elif output[name][idx] == _DOWN and output[name][idx - 1] == _DOWN:
+                # Forced while already DOWN: no effect, the outage goes on as it would have
+                output[name][idx], idx_lastchange_dict[name], cont_up_time_dict[name], cont_down_time_dict[name] = \
+                    component._simulate_step(
+                        output[name],
+                        dt,
+                        idx,
+                        idx_lastchange_dict[name],
+                        cont_up_time_dict[name],
+                        cont_down_time_dict[name],
+                    )
             elif output[name][idx] == _DOWN:
-                # The component is forced down by a disturbance
-                # Update idx_lastchange_dict and cont_down_time_dict if needed
+                # Forced down by a disturbance while UP: a new outage starts
                 idx_lastchange_dict[name] = idx
                 cont_down_time_dict[name] = component.realize_cont_down_timescale()
             else:
@@ -303,48 +313,70 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         """
         Draw the segments of one component, subject to external forcing.
 
-        A forced step (e.g. an earthquake) always begins a new DOWN segment, cutting short
-        the current segment (and restarting the clock if it was already DOWN), as in the
-        step-wise simulation. A forced interval (start, end, restart_state) (maintenance, a
-        planned break) holds the component DOWN over [start, end) and then starts a fresh
-        segment in restart_state. Forced steps inside a forced interval have no effect, and
-        an interval starting during another one and ending later extends it.
+        While the component is UP, a forced step (e.g. an earthquake) ends the lock and starts
+        a new DOWN segment, and a forced interval (start, end, restart_state) (maintenance, a
+        planned break, a scheduled exit) holds it DOWN over [start, end) and then starts a
+        fresh segment in restart_state. While it is DOWN, forcing does not restart the outage:
+        a forced step has no effect (the detector is already unlocked), and a forced interval
+        only matters if it ends after the outage would, in which case the component stays DOWN
+        until the interval's end and then restarts in restart_state. Long outages therefore run
+        through maintenance windows and later earthquakes, as observed. Intervals that overlap
+        are merged, the latest end winning.
 
         duration_scales, if given, is {"up": array, "down": array} of per-step multipliers
         (from condition processes) applied to segments starting at that step.
         """
-        events = [(int(f), int(f), _DOWN) for f in forced_steps]
-        events += [(int(a), int(b), int(state)) for a, b, state in forced_intervals]
-        if len(events) == 0 and duration_scales is None:
+        steps = np.unique(np.asarray(forced_steps, dtype=np.int64))
+        intervals = sorted((int(a), int(b), int(st)) for a, b, st in forced_intervals if int(b) > int(a))
+        if len(steps) == 0 and len(intervals) == 0 and duration_scales is None:
             states, lengths = component.simulate_segment_lengths(initial_state, self.nmax)
             return np.repeat(states, lengths)
-        events.sort()
+        starts = np.array([a for a, _, _ in intervals], dtype=np.int64)
+
+        def merged(k):
+            """End and restart state of interval k merged with those starting before its end."""
+            hold_end, restart = intervals[k][1], intervals[k][2]
+            k += 1
+            while k < len(intervals) and intervals[k][0] < hold_end:
+                if intervals[k][1] >= hold_end:
+                    hold_end, restart = intervals[k][1], intervals[k][2]
+                k += 1
+            return hold_end, restart, k
 
         output = np.empty(self.nmax, dtype=int)
-        t, state, j = 0, initial_state, 0
+        t, state = 0, initial_state
         while t < self.nmax:
             if duration_scales is None:
                 end = t + int(component.sample_segment_lengths(state, 1)[0])
             else:
                 scale = duration_scales["up" if state == _UP else "down"][t]
                 end = t + int(component.sample_segment_lengths_scaled(state, 1, scale)[0])
-            # Events already in the past (e.g. inside a forced interval) have no effect
-            while j < len(events) and events[j][0] < t:
-                j += 1
-            if j < len(events) and events[j][0] <= end:
-                f, hold_end, next_state = events[j]
-                while j + 1 < len(events) and events[j + 1][0] < hold_end:
-                    j += 1
-                    a2, b2, s2 = events[j]
-                    if b2 > a2 and b2 >= hold_end:
-                        hold_end, next_state = b2, s2
-                j += 1  # consumed
-                output[t:f] = state
-                output[f:min(hold_end, self.nmax)] = _DOWN
-                t, state = max(hold_end, f), next_state
-            else:
-                output[t:min(end, self.nmax)] = state
-                t, state = end, (_DOWN if state == _UP else _UP)
+            k = int(np.searchsorted(starts, t, side="left"))  # first interval starting at or after t
+            if state == _UP:
+                i = int(np.searchsorted(steps, t, side="left"))
+                f_step = steps[i] if i < len(steps) else np.iinfo(np.int64).max
+                f_int = intervals[k][0] if k < len(intervals) else np.iinfo(np.int64).max
+                f = min(f_step, f_int)
+                if f > end:
+                    output[t:min(end, self.nmax)] = _UP
+                    t, state = end, _DOWN
+                    continue
+                output[t:min(f, self.nmax)] = _UP
+                if f_int == f:
+                    hold_end, restart, _ = merged(k)
+                    output[f:min(hold_end, self.nmax)] = _DOWN
+                    t, state = hold_end, restart
+                else:
+                    t, state = f, _DOWN  # a fresh outage starts at the forced loss
+                continue
+            # DOWN: only intervals that outlast the outage extend it
+            hold_end, restart = end, _UP
+            while k < len(intervals) and intervals[k][0] < hold_end:
+                b, st, k = merged(k)
+                if b > hold_end:
+                    hold_end, restart = b, st
+            output[t:min(hold_end, self.nmax)] = _DOWN
+            t, state = hold_end, restart
         return output
 
     def _simulate_segments(self, initial_state_dict):

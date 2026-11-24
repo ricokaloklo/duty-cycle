@@ -397,3 +397,27 @@ def test_earthquake_losses_share_timing_across_sites():
     a, b = np.array(pairs, dtype=float).T
     # Both always lose lock (p ~ 1); their times correlate through the shared phase draw
     assert np.corrcoef(a, b)[0, 1] > 0.3
+
+
+def test_forcing_does_not_restart_outages():
+    from duty_cycle.simulate_network import IndependentUpDownSegmentsNetworkSimulator as Net
+
+    class Fixed:
+        """UP segments of 50 steps, DOWN segments of 40 steps."""
+        def sample_segment_lengths(self, state, size):
+            return np.full(size, 50 if state == _UP else 40)
+        def simulate_segment_lengths(self, state, nmax):
+            raise AssertionError("forcing expected")
+
+    net = Net(nmax=300, truncate_output=False)
+    # Natural: UP [0, 50), DOWN [50, 90), UP [90, 140), ...
+    # Forced loss at 60 and a maintenance window [70, 80) while DOWN: no effect
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [60], [(70, 80, _DOWN)])
+    assert np.all(out[50:90] == _DOWN) and np.all(out[90:140] == _UP)
+    # A window [85, 120) restarting DOWN outlasts the outage: DOWN until 120, then a fresh 40-step relock
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [], [(85, 120, _DOWN)])
+    assert np.all(out[50:160] == _DOWN) and np.all(out[160:210] == _UP)
+    # While UP, a forced loss at 20 ends the lock; a break [100, 130) restarting UP holds it DOWN
+    out = net._simulate_component_with_forcing(Fixed(), _UP, [20], [(100, 130, _UP)])
+    assert np.all(out[:20] == _UP) and np.all(out[20:60] == _DOWN) and np.all(out[60:100] == _UP)
+    assert np.all(out[100:130] == _DOWN) and np.all(out[130:180] == _UP)
