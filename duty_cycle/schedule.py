@@ -133,12 +133,18 @@ class ScheduleProfile:
         Mean number of events per week.
     detectors : list of str
         Detectors the profile was built from.
+    alignment : dict or None, optional
+        {detector: {other: odds ratio}}: exits of one detector alone are taken preferentially
+        while another detector is down (deferrable work done during the other site's outage),
+        measured as the odds ratio of the other being down at the exit against the same hour of
+        the week; see align.
     """
-    def __init__(self, events, rate_per_week, detectors, notes=""):
+    def __init__(self, events, rate_per_week, detectors, notes="", alignment=None):
         self.events = list(events)
         self.rate_per_week = float(rate_per_week)
         self.detectors = list(detectors)
         self.notes = notes
+        self.alignment = dict(alignment or {})
 
     @classmethod
     def from_exits(cls, runs, join_s=300.0, up_fraction=None, notes=""):
@@ -182,7 +188,7 @@ class ScheduleProfile:
 
     def to_json(self, path):
         json.dump({"rate_per_week": self.rate_per_week, "detectors": self.detectors, "notes": self.notes,
-                   "events": self.events}, open(path, "w"), indent=1)
+                   "alignment": self.alignment, "events": self.events}, open(path, "w"), indent=1)
 
     @classmethod
     def load(cls, name_or_path):
@@ -190,7 +196,7 @@ class ScheduleProfile:
         if not path.suffix:
             path = PROFILE_DIR / f"{name_or_path}.json"
         d = json.load(open(path))
-        return cls(d["events"], d["rate_per_week"], d["detectors"], d.get("notes", ""))
+        return cls(d["events"], d["rate_per_week"], d["detectors"], d.get("notes", ""), d.get("alignment"))
 
     def draw(self, detectors, start_gps, duration_days, rng):
         """
@@ -209,7 +215,8 @@ class ScheduleProfile:
         -------
         breaks : list of dict
             For simulate_external.PlannedBreaks: {"detectors": {name: [start_gps, end_gps]},
-            "restart": "up"} per event.
+            "restart": "up"} per event, also carrying the event's "slot" (seconds after Monday
+            00:00 UTC) and "roles" (name -> profile detector) for align.
         """
         roles = {}
         for name, role in detectors.items():
@@ -234,5 +241,56 @@ class ScheduleProfile:
                 continue
             spans = {name: [t, t + dur] for role, dur in ev["durations_s"].items() for name in roles.get(role, [])}
             if spans:
-                breaks.append({"detectors": spans, "restart": "up"})
+                breaks.append({"detectors": spans, "restart": "up", "slot": ev["weekday"] * 86400 + ev["time_s"],
+                               "roles": {name: role for role in ev["durations_s"] for name in roles.get(role, [])}})
         return breaks
+
+    def align(self, breaks, down, roles, start_gps, dt_seconds, rng):
+        """
+        Move single-detector exits to the week in which they best coincide with other detectors'
+        downtime, as observed: each exit keeps its weekday and time, and the week is drawn among
+        all weeks of the run with weight prod_o r_o for the other detectors o that are down then
+        (r_o the alignment odds ratio).
+
+        Parameters
+        ----------
+        breaks : list of dict
+            Single-detector exits from draw.
+        down : dict
+            Detector of the network -> boolean array (DOWN per step), e.g. from a simulation
+            without these exits.
+        roles : dict
+            Detector of the network -> detector of the profile.
+        start_gps, dt_seconds : float
+            GPS time of step 0 and step length.
+        rng : np.random.Generator
+
+        Returns
+        -------
+        breaks : list of dict
+            The exits at their new times.
+        """
+        nmax = len(next(iter(down.values())))
+        end_gps = start_gps + nmax * dt_seconds
+        first = gps_to_datetime(start_gps)
+        week0 = start_gps - (first.weekday() * 86400 + first.hour * 3600 + first.minute * 60 + first.second
+                             + first.microsecond * 1e-6)
+        out = []
+        for brk in breaks:
+            (name, (a, b)), = brk["detectors"].items()
+            odds = self.alignment.get(roles.get(name), {})
+            others = [(o, odds[roles[o]]) for o in down if o != name and roles.get(o) in odds]
+            if not others:
+                out.append(brk)
+                continue
+            starts = week0 + brk["slot"] + WEEK_S * np.arange(int((end_gps - week0) / WEEK_S) + 1)
+            starts = starts[(starts >= start_gps) & (starts < end_gps)]
+            if len(starts) == 0:
+                continue
+            idx = np.clip(((starts - start_gps) / dt_seconds).astype(int), 0, nmax - 1)
+            w = np.ones(len(starts))
+            for o, r in others:
+                w *= np.where(down[o][idx], r, 1.0)
+            t = starts[rng.choice(len(starts), p=w / w.sum())]
+            out.append({**brk, "detectors": {name: [t, t + (b - a)]}})
+        return out

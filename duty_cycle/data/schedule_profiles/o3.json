@@ -6,6 +6,20 @@
   "V1"
  ],
  "notes": "Scheduled exits of O3A+O3B (scheduled_exits.py): lock ends within 30 s of the half hour UTC outside maintenance windows and planned breaks; exits within 5 min form one event.",
+ "alignment": {
+  "H1": {
+   "L1": 0.9935913574252294,
+   "V1": 0.7884350150427868
+  },
+  "L1": {
+   "H1": 1.4470086233454234,
+   "V1": 0.8319409800818895
+  },
+  "V1": {
+   "H1": 1.4000391491582924,
+   "L1": 1.6239464792384901
+  }
+ },
  "events": [
   {
    "weekday": 4,

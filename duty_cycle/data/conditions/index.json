@@ -45,5 +45,62 @@
    "o4b"
   ],
   "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o4b template. Scales in days."
+ },
+ "o1": {
+  "file": "o1.csv",
+  "conditions": {
+   "net": [
+    "H1",
+    "L1"
+   ],
+   "c_H1": [
+    "H1"
+   ],
+   "c_L1": [
+    "L1"
+   ]
+  },
+  "runs": [
+   "o1"
+  ],
+  "notes": "Posterior samples (neural posterior estimation on 19 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o1 template. Scales in days."
+ },
+ "o2": {
+  "file": "o2.csv",
+  "conditions": {
+   "net": [
+    "H1",
+    "L1"
+   ],
+   "c_H1": [
+    "H1"
+   ],
+   "c_L1": [
+    "L1"
+   ]
+  },
+  "runs": [
+   "o2"
+  ],
+  "notes": "Posterior samples (neural posterior estimation on 19 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o2 template. Scales in days."
+ },
+ "o4a": {
+  "file": "o4a.csv",
+  "conditions": {
+   "net": [
+    "H1",
+    "L1"
+   ],
+   "c_H1": [
+    "H1"
+   ],
+   "c_L1": [
+    "L1"
+   ]
+  },
+  "runs": [
+   "o4a"
+  ],
+  "notes": "Posterior samples (neural posterior estimation on 19 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o4a template. Scales in days."
  }
 }

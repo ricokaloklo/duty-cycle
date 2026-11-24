@@ -74,8 +74,13 @@ gen = NetworkGenerator(
 )
 ```
 
-`ScheduleProfile.draw` gives the drawn exits as a list of breaks, e.g. to inspect them or to pass
-them as `planned_breaks`.
+Exits are often deferrable work done while another detector is down: compared with the same hour
+of the week, the other LIGO site is down at a LIGO exit 1.5 times as often, and LIGO at a Virgo exit
+1.6-1.9 times as often (Virgo's downtime does not matter to LIGO). With `"align": True` (the
+default) the profile reproduces this: exits of one detector alone are placed, in their weekday and
+hour, preferentially in weeks when the other detectors are down (odds ratios measured per run set,
+`ScheduleProfile.alignment`). `ScheduleProfile.draw` gives the drawn exits as a list of breaks,
+e.g. to inspect them or to pass them as `planned_breaks`.
 
 A planned detector borrows a template and needs its site-specific pieces: coordinates, earthquake
 response `(a, b_mag, c_logdist)` and maintenance schedule (or `None`):
@@ -100,12 +105,13 @@ duty factor and lock-loss rate: conditions move downtime around (clustering and 
 rather than adding to it.
 
 Calibrated presets (a network condition plus one per detector) are shipped for the O3 and O4b HLV
-networks; every realization draws their parameters from the calibration posterior:
+networks and the O1, O2 and O4a LIGO networks; every realization draws their parameters from the
+calibration posterior:
 
 ```python
 from duty_cycle.generate import NetworkGenerator, available_condition_presets
 
-print(available_condition_presets())   # ["o3", "o4b"]
+print(available_condition_presets())   # ["o1", "o2", "o3", "o4a", "o4b"]
 gen = NetworkGenerator(
     {"H1": "o4b_H1", "L1": "o4b_L1", "V1": "o4b_V1"},
     start_gps=1396796418, duration_days=293,
@@ -261,9 +267,14 @@ of that coupling without changing each detector's duty factor: 20% simultaneous 
 
 Known limitations:
 
-- The detectors are less dependent than in reality (both UP too rarely, P(both DOWN) too low in
-  O4b, no detector UP too rarely without conditions). Calibrated conditions exist for O3 and O4b
-  only.
+- The detectors are less dependent than in reality: P(both DOWN) for H1-L1 is 1.40 / 1.59 / 1.69
+  times the independent value in O1 / O2 / O4a, 1.20 / 1.33 / 1.37 with the calibrated conditions.
+  Half of the shared downtime of ordinary outages comes from 3-4 days per run on which high
+  microseism (ocean storms, often with large earthquakes and wind) kept both LIGO sites from
+  relocking for about a day (e.g. LHO aLOG 32644 / LLO aLOG 30479, 2016-12-17; LHO 74511 / LLO
+  68537, 2023-11-30); the condition processes, normalised to keep each detector's duty factor and
+  acting over weeks, do not reproduce such shared day-long outages. In O4b, Virgo also times its
+  exits to LIGO downtime, which past-run instances (exits at their real times) cannot reproduce.
 - Without conditions, week-to-week variability is too low and detectors do not vary together (S5:
   weekly duty factors of H1 and H2 correlate at +0.68 and of H1 and L1 at +0.60; simulated ~0.2 and
   ~0). Condition processes fix this, but they rescale whole duration distributions: on S5 the

@@ -84,3 +84,22 @@ def test_condition_factors_keep_dead_time():
     duty = np.sum(np.array(pi) * up / (up + down))
     assert rate == pytest.approx(1 / (mean_up + mean_down), rel=1e-8)
     assert duty == pytest.approx(mean_up / (mean_up + mean_down), rel=1e-8)
+
+
+def test_align_moves_single_exits_to_others_downtime():
+    start = gps(2024, 1, 1)  # a Monday
+    prof = ScheduleProfile([{"weekday": 2, "time_s": 55800, "durations_s": {"H1": 3600.0}, "weight": 1.0}], 1.0,
+                           ["H1", "L1"], alignment={"H1": {"L1": 4.0}})
+    nmax = 20 * 7 * 1440
+    down_l1 = np.zeros(nmax, bool)
+    down_l1[(7 * 1440) * 3:(7 * 1440) * 6] = True  # L1 down in weeks 3-5
+    rng = np.random.default_rng(0)
+    brk = prof.draw({"H1": "H1"}, start, 140, rng)[0]
+    weeks = []
+    for _ in range(2000):
+        (a, _), = prof.align([brk], {"H1": np.zeros(nmax, bool), "L1": down_l1}, {"H1": "H1", "L1": "L1"},
+                             start, 60.0, rng)[0]["detectors"].values()
+        weeks.append(int((a - start) // (7 * 86400)))
+    frac = np.mean(np.isin(weeks, [3, 4, 5]))
+    # 3 of 20 weeks with odds 4: 12 / (12 + 17) = 0.41, against 0.15 without alignment
+    assert abs(frac - 12 / 29) < 0.04

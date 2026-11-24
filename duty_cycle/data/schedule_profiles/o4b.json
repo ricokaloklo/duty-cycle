@@ -6,6 +6,20 @@
   "V1"
  ],
  "notes": "Scheduled exits of O4B (scheduled_exits.py): lock ends within 30 s of the half hour UTC outside maintenance windows and planned breaks; exits within 5 min form one event.",
+ "alignment": {
+  "H1": {
+   "L1": 1.2497758673983344,
+   "V1": 0.5
+  },
+  "L1": {
+   "H1": 2.3146132303955103,
+   "V1": 0.9308531755190972
+  },
+  "V1": {
+   "H1": 1.9517299151344152,
+   "L1": 1.976783295370691
+  }
+ },
  "events": [
   {
    "weekday": 2,

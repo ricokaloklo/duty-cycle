@@ -32,7 +32,7 @@ import pathlib
 import numpy as np
 import pandas as pd
 
-from . import _UP
+from . import _DOWN, _UP
 from .simulate import WeibullMixtureVLMC
 from .simulate_external import (
     CommonCauseDisturbance,
@@ -183,9 +183,11 @@ class NetworkGenerator:
         Scheduled exits from observing (calibration, commissioning blocks, ...; see
         duty_cycle.schedule), which are decided rather than random: the name of a past run
         (e.g. "o4b") for its own exits, a list of breaks as for planned_breaks, or
-        {"profile": name or schedule.ScheduleProfile, "detectors": {name: profile detector}}
-        to draw new exits for every realization (e.g. for future runs; "detectors" defaults
-        to the network's detectors that the profile knows).
+        {"profile": name or schedule.ScheduleProfile, "detectors": {name: profile detector},
+        "align": True} to draw new exits for every realization (e.g. for future runs;
+        "detectors" defaults to the network's detectors that the profile knows). With "align"
+        (the default), exits of one detector alone are placed preferentially while other
+        detectors are down, as observed (ScheduleProfile.align).
     conditions : str, dict or None, optional
         The name of a calibrated preset (see available_condition_presets; e.g. "o4b": a
         condition for the whole network and one per detector, with parameters drawn from their
@@ -288,7 +290,7 @@ class NetworkGenerator:
         if planned_breaks:
             disturbances["planned_breaks"] = functools.partial(PlannedBreaks, breaks=planned_breaks)
             disturbed["planned_breaks"] = self.detectors
-        self.schedule_profile, self.schedule_roles = None, None
+        self.schedule_profile, self.schedule_roles, self.schedule_align = None, None, False
         if scheduled_exits is not None:
             fixed = []
             if isinstance(scheduled_exits, str):
@@ -297,6 +299,7 @@ class NetworkGenerator:
                 spec = scheduled_exits if isinstance(scheduled_exits, dict) else {"profile": scheduled_exits}
                 profile = spec["profile"]
                 self.schedule_profile = profile if isinstance(profile, ScheduleProfile) else ScheduleProfile.load(profile)
+                self.schedule_align = spec.get("align", True)
                 self.schedule_roles = spec.get("detectors") or {
                     d: d for d in self.detectors if d in self.schedule_profile.detectors}
                 unknown = set(self.schedule_roles) - set(self.detectors)
@@ -397,10 +400,26 @@ class NetworkGenerator:
         """
         rng = np.random.default_rng(seed)
         self.network.set_rng(rng)
+        single = []
         if self.schedule_profile is not None:
-            self.network.disturbances["scheduled_exits"].breaks = self.schedule_profile.draw(
-                self.schedule_roles, self.start_gps, self.nmax * self.dt_seconds / 86400, rng)
-        return self.network.simulate_duty_cycle(self.draw_parameters(rng, conditions))
+            breaks = self.schedule_profile.draw(self.schedule_roles, self.start_gps, self.nmax * self.dt_seconds / 86400, rng)
+            if self.schedule_align and self.schedule_profile.alignment:
+                # Exits of one detector alone are placed afterwards, preferentially while others are down
+                single = [b for b in breaks if len(b["detectors"]) == 1]
+                breaks = [b for b in breaks if len(b["detectors"]) > 1]
+            self.network.disturbances["scheduled_exits"].breaks = breaks
+        out = self.network.simulate_duty_cycle(self.draw_parameters(rng, conditions))
+        if single:
+            down = {d: out[d] != _UP for d in self.detectors}
+            placed = self.schedule_profile.align(single, down, self.schedule_roles, self.start_gps, self.dt_seconds, rng)
+            for brk in placed:
+                (name, (a, b)), = brk["detectors"].items()
+                i = max(int((a - self.start_gps) // self.dt_seconds), 0)
+                j = min(int(np.ceil((b - self.start_gps) / self.dt_seconds)), self.nmax)
+                out[name][i:j] = _DOWN  # held out of observing; afterwards the realization goes on
+                out["scheduled_exits"][i:j] = _UP
+            self.network.disturbances["scheduled_exits"].breaks += placed
+        return out
 
     def sample_segments(self, seed=None, conditions=None):
         """
