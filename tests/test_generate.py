@@ -152,3 +152,33 @@ def test_condition_preset(fake_templates, tmp_path, monkeypatch):
     values = dict(zip(names, gen.draw_parameters(np.random.default_rng(0), conditions={"net": {"up_factor_bad": 0.7}})))
     assert values["up_factor_bad^net"] == 0.7
     assert len(gen.sample(seed=1)["H1"]) == 20 * 1440
+
+
+def test_shared_outages_switch_and_roles(fake_templates):
+    from duty_cycle import _DOWN
+    spec = {"rate_per_day": 0.5, "month_weights": None, "detectors": ["H1", "L1"],
+            "episodes": [{"H1": [0.0, 6 * 3600.0], "L1": [3600.0, 8 * 3600.0]}]}
+    off = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220, duration_days=30)
+    assert "shared_outages" not in off.network.disturbances
+    on = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220, duration_days=30,
+                                   shared_outages=spec, earthquakes=False, maintenance=False)
+    out = on.sample(seed=3)
+    starts = np.flatnonzero(out["shared_outages"] == _UP)
+    assert len(starts) > 5
+    for i in starts[:3]:
+        # H1 down for 6 h from the event, L1 for 8 h from an hour later
+        assert np.all(out["H1"][i:i + 360] == _DOWN) and np.all(out["L1"][i + 60:i + 540] == _DOWN)
+    # Future detectors follow the roles they are mapped to
+    fut = generate.NetworkGenerator({"E1": "fake_X1", "E2": "fake_X1"}, start_gps=1368195220, duration_days=30,
+                                    coordinates={"E1": {"latitude": 50.0, "longitude": 6.0},
+                                                 "E2": {"latitude": 40.0, "longitude": 9.0}},
+                                    earthquakes=False, maintenance_schedule={"E1": None, "E2": None},
+                                    shared_outages={**spec, "detectors": {"E1": "H1", "E2": "L1"}})
+    assert fut.network.disturbed_components["shared_outages"] == ["E1", "E2"]
+
+
+def test_shared_outage_presets():
+    names = generate.available_shared_outage_presets()
+    assert "ligo" in names and "o4a" in names
+    p = generate.load_shared_outages("ligo")
+    assert len(p["month_weights"]) == 12 and p["rate_per_day"] > 0 and p["episodes"]

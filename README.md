@@ -95,6 +95,38 @@ gen = NetworkGenerator(
 )
 ```
 
+### Switching processes on and off
+
+Every process of the generator is one argument of `NetworkGenerator`:
+
+| Argument | Process | Default |
+| --- | --- | --- |
+| `earthquakes` | earthquake-induced lock losses and outages (USGS catalog) | on (`True`) |
+| `maintenance` | weekly scheduled maintenance | on (`True`) |
+| `planned_breaks` | known breaks (vents, long commissioning): a run name or a list | off (`None`) |
+| `scheduled_exits` | calibration / commissioning exits: a run name (real times) or a profile | off (`None`) |
+| `shared_outages` | day-long outages shared by the LIGO sites (e.g. microseism storms): a preset | off (`None`) |
+| `conditions` | slow GOOD/BAD condition processes: a calibrated preset or explicit parameters | off (`None`) |
+| `common_cause` | random shocks hitting several detectors at once | off (`None`) |
+| `use_empirical_tails` | rare longest outages resampled from the observed ones | on (`True`) |
+
+A faithful new instance of a past run switches everything on with that run's name, e.g.
+`planned_breaks="o4a", scheduled_exits="o4a", shared_outages="o4a", conditions="o4a"`; a future run
+uses profiles and pooled presets, e.g. `scheduled_exits={"profile": "o4b"}, shared_outages="ligo"`.
+
+### Shared outages
+
+On a few days per run both LIGO sites are out for hours to days together: in the logbooks these are
+high microseism from ocean storms, often with large earthquakes and wind (e.g. LHO aLOG 32644 / LLO
+aLOG 30479, 2016-12-17; LHO 74511 / LLO 68537, 2023-11-30). Overlaps of at least 4 h of ordinary
+H1 and L1 outages occur beyond chance in every run (e.g. 18 against 8 expected in O2, 14 against 9 in
+O4a), about 0.06 per day pooled, twice as often in winter as in summer; there is no such excess for
+the pairs with Virgo. `shared_outages` replays such episodes at random times (each detector with its
+own offset and outage length from an observed episode), at the preset's rate with a seasonal
+modulation; the template fits leave these outages out. Presets: each past run (`"o1"` ... `"o4b"`)
+and `"ligo"` (all pooled); a future network maps its detectors to the roles, e.g.
+`shared_outages={**load_shared_outages("ligo"), "detectors": {"E1": "H1", "E2": "L1"}}`.
+
 ### Slow condition changes and correlated detectors
 
 Real detectors go through good and bad stretches of days to weeks, partly shared by the whole
@@ -178,30 +210,32 @@ Measured on the GWOSC timelines in `duty_cycle/data` (analysis scripts are kept 
 ## How well it reproduces real runs
 
 Fifty new instances of each past run from `NetworkGenerator` (each detector on its own template, the
-run's own USGS catalog, planned breaks and scheduled exits, no conditions, 60 s steps) against the
+run's own USGS catalog, planned breaks, scheduled exits and shared outages, no conditions, 60 s steps) against the
 real timelines, both with gaps under 15 min bridged; real value, then simulated median [5%, 95%]
 (`*`: outside):
 
 | Statistic | O1 | O2 | O3A | O3B | O4A | O4B |
 | --- | --- | --- | --- | --- | --- | --- |
-| H1 duty factor | 0.598 / 0.574 [0.526, 0.623] | 0.592 / 0.544 [0.480, 0.610] | 0.712 / 0.704 [0.679, 0.740] | 0.787 / 0.774 [0.744, 0.798] | 0.676 / 0.650 [0.628, 0.677] | 0.485 / 0.486 [0.461, 0.516] |
-| L1 duty factor | 0.515 / 0.479 [0.419, 0.527] | 0.575 / 0.564 [0.536, 0.586] | 0.758 / 0.755 [0.726, 0.785] | 0.774 / 0.730 [0.686, 0.769] * | 0.691 / 0.665 [0.615, 0.700] | 0.682 / 0.677 [0.650, 0.705] |
-| V1 duty factor | |  | 0.764 / 0.760 [0.733, 0.789] | 0.760 / 0.747 [0.708, 0.789] | | 0.710 / 0.703 [0.672, 0.723] |
-| H1 locks | 244 / 224 [199, 254] | 430 / 404 [360, 462] | 328 / 325 [296, 353] | 260 / 266 [245, 302] | 534 / 510 [471, 544] | 699 / 648 [611, 697] * |
-| L1 locks | 328 / 302 [268, 331] | 667 / 648 [600, 704] | 391 / 406 [376, 448] | 229 / 257 [229, 288] | 425 / 417 [377, 471] | 530 / 516 [464, 558] |
-| V1 locks | |  | 509 / 499 [452, 559] | 399 / 396 [355, 447] | | 544 / 526 [479, 568] |
-| H1&L1 both UP | 0.386 / 0.303 [0.258, 0.337] * | 0.443 / 0.374 [0.320, 0.419] * | 0.586 / 0.571 [0.535, 0.609] | 0.659 / 0.599 [0.564, 0.638] * | 0.536 / 0.467 [0.419, 0.504] * | 0.384 / 0.359 [0.337, 0.392] |
-| >=2 detectors UP | |  | 0.820 / 0.812 [0.788, 0.830] | 0.849 / 0.826 [0.805, 0.845] * | | 0.679 / 0.667 [0.646, 0.692] |
-| no detector UP | 0.273 / 0.254 [0.214, 0.291] | 0.276 / 0.265 [0.241, 0.291] | 0.031 / 0.035 [0.029, 0.043] | 0.035 / 0.031 [0.023, 0.039] | 0.169 / 0.152 [0.132, 0.173] | 0.114 / 0.079 [0.070, 0.091] * |
-| L1 weekly DF std | 0.117 / 0.118 [0.092, 0.142] | 0.240 / 0.205 [0.195, 0.217] * | 0.123 / 0.094 [0.052, 0.133] | 0.113 / 0.110 [0.083, 0.144] | 0.169 / 0.146 [0.105, 0.188] | 0.209 / 0.200 [0.193, 0.210] |
-| H1-L1 losses within 10 min | 28 / 18 [11, 24] * | 45 / 43 [34, 54] | 48 / 44 [36, 52] | 41 / 39 [32, 46] | 70 / 47 [40, 59] * | 77 / 60 [48, 71] * |
+| H1 duty factor | 0.598 / 0.589 [0.531, 0.633] | 0.592 / 0.552 [0.474, 0.604] | 0.712 / 0.713 [0.690, 0.738] | 0.787 / 0.774 [0.750, 0.800] | 0.676 / 0.656 [0.628, 0.678] | 0.485 / 0.493 [0.466, 0.517] |
+| L1 duty factor | 0.515 / 0.466 [0.411, 0.515] | 0.575 / 0.577 [0.542, 0.606] | 0.758 / 0.753 [0.702, 0.780] | 0.774 / 0.733 [0.687, 0.783] | 0.691 / 0.641 [0.591, 0.704] | 0.682 / 0.679 [0.658, 0.699] |
+| V1 duty factor | |  | 0.764 / 0.759 [0.736, 0.787] | 0.760 / 0.743 [0.711, 0.785] | | 0.710 / 0.700 [0.678, 0.729] |
+| H1 locks | 244 / 222 [187, 244] * | 430 / 407 [355, 468] | 328 / 322 [292, 352] | 260 / 261 [240, 297] | 534 / 503 [471, 544] | 699 / 656 [607, 690] * |
+| L1 locks | 328 / 279 [255, 323] * | 667 / 647 [590, 703] | 391 / 394 [364, 440] | 229 / 251 [232, 277] * | 425 / 398 [361, 442] | 530 / 517 [484, 547] |
+| V1 locks | |  | 509 / 510 [459, 555] | 399 / 402 [348, 448] | | 544 / 522 [469, 560] |
+| H1&L1 both UP | 0.386 / 0.327 [0.274, 0.377] * | 0.443 / 0.394 [0.333, 0.439] * | 0.586 / 0.581 [0.533, 0.600] | 0.659 / 0.618 [0.565, 0.660] | 0.536 / 0.473 [0.421, 0.517] * | 0.384 / 0.371 [0.349, 0.392] |
+| >=2 detectors UP | |  | 0.820 / 0.810 [0.785, 0.826] | 0.849 / 0.827 [0.797, 0.849] * | | 0.679 / 0.673 [0.653, 0.690] |
+| no detector UP | 0.273 / 0.274 [0.231, 0.313] | 0.276 / 0.268 [0.243, 0.304] | 0.031 / 0.036 [0.028, 0.047] | 0.035 / 0.031 [0.024, 0.038] | 0.169 / 0.176 [0.139, 0.198] | 0.114 / 0.080 [0.071, 0.087] * |
+| L1 weekly DF std | 0.117 / 0.129 [0.090, 0.152] | 0.240 / 0.208 [0.194, 0.221] * | 0.123 / 0.092 [0.058, 0.141] | 0.113 / 0.114 [0.077, 0.146] | 0.169 / 0.168 [0.123, 0.205] | 0.209 / 0.200 [0.191, 0.211] |
+| H1-L1 losses within 10 min | 28 / 18 [11, 26] * | 45 / 45 [36, 55] | 48 / 44 [37, 54] | 41 / 37 [30, 46] | 70 / 49 [40, 60] * | 77 / 62 [51, 71] * |
 
-Duty factors are reproduced (O3b L1 slightly low). The detectors are less dependent in the
-simulations than in reality: H1 and L1 are both UP too rarely in four runs and, in O4b, no detector
-UP too rarely (bad stretches are not shared without conditions; the calibrated conditions below
-address part of this). The real H1-L1 losses within 10 min are coordinated exits (12-58 per run)
-and earthquakes that took down both sites (10-27 per run), with 0-4 others; the simulations
-reproduce them in O2-O3b and fall short by ~20 in O4a and O4b.
+Duty factors are reproduced, the LIGO ones 1-5 points low in O1, O2 and O4a. With the shared outages
+the time with no detector UP is reproduced except in O4b, but H1 and L1 are still both UP too rarely
+in O1, O2 and O4a: the joint downtime missing there is mostly earthquakes that take down both LIGO
+sites (for M5-6 events both sites lose lock in 179 events against 117 if they were independent; the
+model draws each site's loss independently) and scheduled exits taken while the other site was down
+(new instances of past runs replay the exits at their real times, so the alignment is lost). The
+real H1-L1 losses within 10 min are coordinated exits (12-58 per run) and earthquakes that took down
+both sites (10-27 per run), with 0-4 others; the simulations fall short by ~10-20 in O1, O4a and O4b.
 
 ### O3 and O4b HLV networks with calibrated conditions
 
@@ -227,16 +261,16 @@ fixed outages in the simulations, at their real times.
 
 | Statistic | O3 real | O3 simulated | O4b real | O4b simulated |
 | --- | --- | --- | --- | --- |
-| Weekly DF corr H1-L1 | -0.32 | 0.09 [-0.15, 0.46] * | 0.05 | 0.32 [0.03, 0.46] |
-| Weekly DF corr H1-V1 | -0.24 | 0.10 [-0.24, 0.67] | 0.23 | 0.14 [-0.10, 0.33] |
-| Weekly DF corr L1-V1 | 0.44 | 0.11 [-0.19, 0.52] | 0.19 | -0.04 [-0.28, 0.26] |
-| Weekly DF spread L1 | 0.107 | 0.113 [0.077, 0.150] | 0.192 | 0.188 [0.152, 0.215] |
-| Consecutive-lock correlation | 0.10 | 0.08 [0.02, 0.20] | 0.12 | 0.08 [0.01, 0.17] |
-| P(both DOWN)/indep. H1-L1 | 1.81 | 1.60 [1.45, 1.87] | 1.33 | 1.23 [1.13, 1.32] * |
-| P(both DOWN)/indep. L1-V1 | 1.13 | 1.18 [1.05, 1.41] | 1.52 | 1.21 [1.09, 1.36] * |
-| Duty factor H1 / L1 / V1 | 0.75 / 0.77 / 0.76 | 0.74 / 0.75 / 0.76 | 0.49 / 0.68 / 0.71 | 0.49 / 0.69 / 0.71 |
-| KM relock V1 S(1 h) | 0.39 | 0.38 [0.33, 0.43] | 0.63 | 0.62 [0.57, 0.68] |
-| Statistics outside the 90% band (of 30) | | 5 (8 without conditions) | | 5 (7 without conditions) |
+| Weekly DF corr H1-L1 | -0.32 | 0.20 [-0.19, 0.42] * | 0.05 | 0.29 [0.15, 0.50] * |
+| Weekly DF corr H1-V1 | -0.24 | 0.07 [-0.20, 0.44] * | 0.23 | 0.11 [-0.08, 0.33] |
+| Weekly DF corr L1-V1 | 0.44 | 0.07 [-0.15, 0.35] * | 0.19 | -0.04 [-0.27, 0.20] |
+| Weekly DF spread L1 | 0.107 | 0.111 [0.077, 0.156] | 0.192 | 0.180 [0.153, 0.199] |
+| Consecutive-lock correlation | 0.10 | 0.07 [0.00, 0.13] | 0.12 | 0.08 [0.01, 0.23] |
+| P(both DOWN)/indep. H1-L1 | 1.81 | 1.63 [1.46, 1.79] * | 1.33 | 1.25 [1.17, 1.37] |
+| P(both DOWN)/indep. L1-V1 | 1.13 | 1.13 [1.02, 1.33] | 1.52 | 1.22 [1.12, 1.37] * |
+| Duty factor H1 / L1 / V1 | 0.75 / 0.77 / 0.76 | 0.74 / 0.74 / 0.76 | 0.49 / 0.68 / 0.71 | 0.49 / 0.69 / 0.71 |
+| KM relock V1 S(1 h) | 0.39 | 0.39 [0.34, 0.42] | 0.63 | 0.62 [0.54, 0.67] |
+| Statistics outside the 90% band (of 30) | | 7 (7 without conditions) | | 4 (9 without conditions) |
 
 - In O3 H1's weekly duty factor anticorrelates with L1's and V1's (bad weeks of one detector were
   good weeks of the other). Shared conditions can only correlate detectors positively, and the model
@@ -267,14 +301,13 @@ of that coupling without changing each detector's duty factor: 20% simultaneous 
 
 Known limitations:
 
-- The detectors are less dependent than in reality: P(both DOWN) for H1-L1 is 1.40 / 1.59 / 1.69
-  times the independent value in O1 / O2 / O4a, 1.20 / 1.33 / 1.37 with the calibrated conditions.
-  Half of the shared downtime of ordinary outages comes from 3-4 days per run on which high
-  microseism (ocean storms, often with large earthquakes and wind) kept both LIGO sites from
-  relocking for about a day (e.g. LHO aLOG 32644 / LLO aLOG 30479, 2016-12-17; LHO 74511 / LLO
-  68537, 2023-11-30); the condition processes, normalised to keep each detector's duty factor and
-  acting over weeks, do not reproduce such shared day-long outages. In O4b, Virgo also times its
-  exits to LIGO downtime, which past-run instances (exits at their real times) cannot reproduce.
+- The LIGO detectors are still less dependent than in reality: P(both DOWN) for H1-L1 is 1.40 /
+  1.59 / 1.69 times the independent value in O1 / O2 / O4a, 1.25 / 1.42 / 1.44 with the shared
+  outages and calibrated conditions. The rest is mostly earthquakes that take down both LIGO sites
+  (losses at the two sites are drawn independently given each one's loss probability) and exits
+  timed to the other site's downtime, which instances of past runs (exits at their real times)
+  cannot reproduce. Calibration counts move by about 2 between reruns (O1 / O2 / O4a: 2 / 4 / 3 of
+  19 statistics outside the band; a perfect model averages ~2).
 - Without conditions, week-to-week variability is too low and detectors do not vary together (S5:
   weekly duty factors of H1 and H2 correlate at +0.68 and of H1 and L1 at +0.60; simulated ~0.2 and
   ~0). Condition processes fix this, but they rescale whole duration distributions: on S5 the

@@ -39,6 +39,7 @@ from .simulate_external import (
     MagnitudeDependentTeleseismicActivity,
     PlannedBreaks,
     ScheduledMaintenance,
+    SharedOutages,
     WeibullCondition,
 )
 from .simulate_network import IndependentUpDownSegmentsNetworkSimulator
@@ -88,6 +89,22 @@ def load_template(name):
         # Observed earthquake outages of the run, {"hours": [...], "magnitudes": [...]} (optional)
         "earthquake_outages": meta.get("earthquake_outages"),
     }
+
+
+SHARED_OUTAGES_FILE = pathlib.Path(__file__).resolve().parent / "data" / "shared_outages.json"
+
+
+def available_shared_outage_presets():
+    """Names of the shared-outage presets: past runs (e.g. "o4a") and "ligo" (all runs pooled)."""
+    return sorted(json.load(open(SHARED_OUTAGES_FILE))["presets"]) if SHARED_OUTAGES_FILE.exists() else []
+
+
+def load_shared_outages(name):
+    """A shared-outage preset: {"rate_per_day", "episodes", "month_weights", "detectors"}."""
+    d = json.load(open(SHARED_OUTAGES_FILE))
+    if name not in d["presets"]:
+        raise KeyError(f"Unknown shared-outage preset {name}; available: {sorted(d['presets'])}")
+    return {**d["presets"][name], "month_weights": d["month_weights"], "detectors": d["detectors"]}
 
 
 CONDITION_DIR = pathlib.Path(__file__).resolve().parent / "data" / "conditions"
@@ -179,6 +196,15 @@ class NetworkGenerator:
         (e.g. one per pair of detectors): random shocks that take down several detectors at
         once. None (the default) or {} for none: in past runs, coincident lock losses were
         coordinated exits (see scheduled_exits) or earthquakes.
+    shared_outages : str, dict or None, optional
+        Shared outages: hours- to days-long outages that several detectors suffer together for a
+        common environmental cause (e.g. high microseism from ocean storms keeping both LIGO sites
+        down; simulate_external.SharedOutages). The name of a preset (see
+        available_shared_outage_presets: a past run, e.g. "o4a", or "ligo" for O1-O4b pooled),
+        or {"rate_per_day", "episodes", "month_weights" (or None), "detectors": [roles] or
+        {name: role}}; a preset's roles (H1, L1) apply to the network's detectors of the same
+        name unless "detectors" maps them, e.g. {"E1": "H1", "E2": "L1"}. Episodes occur at the
+        preset's mean rate, modulated by season (more in winter). None (the default) for none.
     scheduled_exits : str, list of dict, dict or None, optional
         Scheduled exits from observing (calibration, commissioning blocks, ...; see
         duty_cycle.schedule), which are decided rather than random: the name of a past run
@@ -220,6 +246,7 @@ class NetworkGenerator:
         planned_breaks=None,
         conditions=None,
         scheduled_exits=None,
+        shared_outages=None,
     ):
         self.detectors = list(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}
@@ -309,6 +336,29 @@ class NetworkGenerator:
                 fixed = list(scheduled_exits)
             disturbances["scheduled_exits"] = functools.partial(PlannedBreaks, breaks=fixed)
             disturbed["scheduled_exits"] = self.detectors
+        self.shared_outages = None
+        if shared_outages is not None:
+            spec = load_shared_outages(shared_outages) if isinstance(shared_outages, str) else dict(shared_outages)
+            roles = spec.get("detectors") or []
+            roles = dict(roles) if isinstance(roles, dict) else {d: d for d in roles if d in self.detectors}
+            unknown = set(roles) - set(self.detectors)
+            if unknown:
+                raise ValueError(f"shared_outages maps unknown detectors {sorted(unknown)}")
+            if roles and spec["episodes"]:
+                weights = spec.get("month_weights")
+                # Rate before the seasonal thinning, so that the mean rate over this span is rate_per_day
+                factor = 1.0
+                if weights is not None:
+                    from .utils import gps_to_datetime
+                    w = np.asarray(weights, dtype=float)
+                    months = [gps_to_datetime(self.start_gps + 86400 * k).month - 1
+                              for k in range(max(int(np.ceil(duration_days)), 1))]
+                    factor = w.max() / w[months].mean()
+                self.shared_outages = {"rate": spec["rate_per_day"] * factor}
+                disturbances["shared_outages"] = functools.partial(
+                    SharedOutages, episodes=spec["episodes"], roles=roles, month_weights=weights,
+                    start_gps=self.start_gps)
+                disturbed["shared_outages"] = list(roles)
         for name, c in self.common_cause.items():
             disturbances[name] = functools.partial(CommonCauseDisturbance, hit_probability=c["hit_probability"])
             disturbed[name] = [d for d in c["hit_probability"] if d in self.detectors]
@@ -363,6 +413,8 @@ class NetworkGenerator:
         values["rate^earthquakes"] = self.earthquake_rate_per_day
         for name, c in self.common_cause.items():
             values[f"rate^{name}"] = c["rate_per_day"]
+        if self.shared_outages is not None:
+            values["rate^shared_outages"] = self.shared_outages["rate"]
         row = None
         if self.condition_samples is not None and self.conditions:
             row = self.condition_samples.iloc[rng.integers(len(self.condition_samples))]

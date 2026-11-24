@@ -294,6 +294,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                     for name in component_names
                 }
                 for idx in event_idxs:
+                    disturbance.current_step = idx  # e.g. for seasonally modulated events
                     effects = disturbance.event_effects(component_coords)
                     for name, effect in effects.items():
                         if isinstance(effect, tuple):

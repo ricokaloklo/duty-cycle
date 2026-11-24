@@ -37,6 +37,7 @@ setuptools.setup(
             'data/scheduled_exits.json',
             'data/p_first_arrival_iasp91.json',
             'data/earthquake_outages.json',
+            'data/shared_outages.json',
             'data/schedule_profiles/*.json',
             'data/fits/maintenance.json',
             'data/o1_H1_times.dat',

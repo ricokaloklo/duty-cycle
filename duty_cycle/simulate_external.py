@@ -577,6 +577,57 @@ class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDi
 
 
 
+class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance):
+    """
+    Shared outages: episodes in which several detectors are out together for hours to days for a
+    common environmental cause (e.g. high microseism from ocean storms keeping both LIGO sites
+    from relocking). Each episode resamples an observed one: every detector it covers goes down
+    at its own offset from the episode's start and stays down for its own observed outage
+    length, then is UP (an outage already under way is only extended if it would end earlier).
+
+    Episodes occur as a Poisson process (the "rate" parameter, per unit time), thinned by
+    month_weights (12 relative weights, January first) when given, which needs start_gps (GPS
+    time of step 0): an event in month m is kept with probability month_weights[m] /
+    max(month_weights). The rate parameter is the rate before thinning.
+
+    Parameters
+    ----------
+    episodes : list of dict
+        Each {role: [offset_s, duration_s]} for the detectors (roles) it covers.
+    roles : dict
+        Component name -> role (detector of the episodes) whose outages it follows.
+    month_weights : list of 12 float or None, optional
+    """
+    def __init__(self, episodes=(), roles=None, month_weights=None, start_gps=None, time_unit_seconds=86400.0,
+                 **kwargs):
+        super().__init__(**kwargs)
+        self.episodes = list(episodes)
+        self.roles = dict(roles or {})
+        self.month_weights = None if month_weights is None else np.asarray(month_weights, dtype=float)
+        self.start_gps = start_gps
+        self.time_unit_seconds = time_unit_seconds
+        self.current_step = 0
+
+    def event_effects(self, components_coords):
+        if not self.episodes:
+            return {}
+        if self.month_weights is not None:
+            from .utils import gps_to_datetime
+            gps = self.start_gps + self.current_step * self.dt * self.time_unit_seconds
+            month = gps_to_datetime(gps).month - 1
+            if self.rng.random() >= self.month_weights[month] / self.month_weights.max():
+                return {}
+        episode = self.episodes[self.rng.integers(len(self.episodes))]
+        step_s = self.dt * self.time_unit_seconds
+        effects = {}
+        for name in components_coords:
+            role = self.roles.get(name)
+            if role in episode:
+                offset, duration = episode[role]
+                effects[name] = (int(round(offset / step_s)), max(int(round(duration / step_s)), 1), _UP)
+        return effects
+
+
 def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, mean_down, external_rate=0.0,
                                 dead_up=0.0, dead_down=0.0):
     """
