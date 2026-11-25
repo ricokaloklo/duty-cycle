@@ -672,7 +672,16 @@ def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, me
         return 1.0, 1.0  # e.g. all factors 1
     log_c, _, ok, message = fsolve(equations, [0.0, 0.0], xtol=1e-10, full_output=True)
     if ok != 1 and np.max(np.abs(equations(log_c))) > 1e-8:
-        raise RuntimeError(f"Could not normalise the condition factors: {message}")
+        # fsolve can stall for extreme regimes (e.g. BAD most of the time with much longer
+        # relocks); a bounded least-squares search from a few starts is more robust
+        from scipy.optimize import least_squares
+        for x0 in ([0.0, 0.0], [2.0, -2.0], [-2.0, 2.0], [5.0, -5.0]):
+            fit = least_squares(equations, x0, bounds=([-20.0, -20.0], [20.0, 20.0]), xtol=1e-14, ftol=1e-14, gtol=1e-14)
+            if np.max(np.abs(equations(fit.x))) < 1e-8:
+                log_c = fit.x
+                break
+        else:
+            raise RuntimeError(f"Could not normalise the condition factors: {message}")
     cu, cd = np.exp(log_c)
     return cu, cd
 
