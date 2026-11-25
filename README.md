@@ -146,7 +146,7 @@ calibration posterior:
 ```python
 from duty_cycle.generate import NetworkGenerator, available_condition_presets
 
-print(available_condition_presets())   # ["o1", "o2", "o3", "o4a", "o4b"]
+print(available_condition_presets())   # ["o1", "o2", "o3", "o3a", "o3b", "o4a", "o4b"]
 gen = NetworkGenerator(
     {"H1": "o4b_H1", "L1": "o4b_L1", "V1": "o4b_V1"},
     start_gps=1396796418, duration_days=293,
@@ -290,6 +290,12 @@ fixed outages in the simulations, at their real times.
 | KM relock V1 S(1 h) | 0.39 | 0.38 [0.35, 0.43] | 0.63 | 0.61 [0.54, 0.68] |
 | Statistics outside the 90% band (of 30) | | 6 (7 without conditions) | | 6 (8 without conditions) |
 
+- O3a and O3b differ (O3b: H1's weekly duty factor varies less, 0.042 against 0.073, H1-L1 are down
+  together 2.03 times the independent value against 1.67, H1-V1 weekly correlation 0.00 against
+  -0.37), so each also has its own preset (`conditions="o3a"`, `"o3b"`), calibrated on its own:
+  5 and 3 of 30 statistics outside the band (6 and 6 without conditions), against 6 for O3 pooled.
+  Use them for instances of either half; `"o3"` is a compromise between the two. The weekly H1
+  anticorrelation is in both halves (H1-L1 -0.30 and -0.40), so it is not an artefact of pooling.
 - In O3 H1's weekly duty factor anticorrelates with L1's and V1's (bad weeks of one detector were
   good weeks of the other). Shared conditions can only correlate detectors positively, and the model
   produces values as low as -0.32 in only ~2% of runs. The public logbooks show no decision that

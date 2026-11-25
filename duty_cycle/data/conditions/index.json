@@ -23,6 +23,52 @@
   ],
   "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o3a/o3b template. Scales in days."
  },
+ "o3a": {
+  "file": "o3a.csv",
+  "conditions": {
+   "net": [
+    "H1",
+    "L1",
+    "V1"
+   ],
+   "c_H1": [
+    "H1"
+   ],
+   "c_L1": [
+    "L1"
+   ],
+   "c_V1": [
+    "V1"
+   ]
+  },
+  "runs": [
+   "o3a"
+  ],
+  "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o3a template. Scales in days."
+ },
+ "o3b": {
+  "file": "o3b.csv",
+  "conditions": {
+   "net": [
+    "H1",
+    "L1",
+    "V1"
+   ],
+   "c_H1": [
+    "H1"
+   ],
+   "c_L1": [
+    "L1"
+   ],
+   "c_V1": [
+    "V1"
+   ]
+  },
+  "runs": [
+   "o3b"
+  ],
+  "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o3b template. Scales in days."
+ },
  "o4b": {
   "file": "o4b.csv",
   "conditions": {
