@@ -34,6 +34,7 @@ import pandas as pd
 
 from . import _DOWN, _UP
 from .simulate import WeibullMixtureVLMC
+from .work_hours import DETECTOR_TIMEZONES, WORK_HOURS_KEYS, LocalTimeGrid
 from .simulate_external import (
     CommonCauseDisturbance,
     MagnitudeDependentTeleseismicActivity,
@@ -227,6 +228,13 @@ class NetworkGenerator:
         by down_factor_bad, relative to GOOD, with the overall factors normalised so that each
         detector keeps its template's duty factor and lock-loss rate. The parameter values can
         be left out here and given to draw_parameters instead (e.g. posterior draws).
+    work_hours : dict or None, optional
+        Detector name -> {"timezone" (default: work_hours.DETECTOR_TIMEZONES), "start_hour",
+        "end_hour", "up_work", "up_weekend", "down_work", "down_weekend"}: the detector's lock
+        and relock durations run on a clock whose rate is 1 on weekday nights, *_work during
+        weekday working hours [start_hour, end_hour) local time and *_weekend on weekends,
+        normalised to mean 1 over the span (see duty_cycle.work_hours). Values can be left out
+        here and given to draw_parameters instead. None (the default): durations run on real time.
     """
     def __init__(
         self,
@@ -247,6 +255,7 @@ class NetworkGenerator:
         conditions=None,
         scheduled_exits=None,
         shared_outages=None,
+        work_hours=None,
     ):
         self.detectors = list(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}
@@ -362,6 +371,16 @@ class NetworkGenerator:
         for name, c in self.common_cause.items():
             disturbances[name] = functools.partial(CommonCauseDisturbance, hit_probability=c["hit_probability"])
             disturbed[name] = [d for d in c["hit_probability"] if d in self.detectors]
+        self.work_hours, self.work_grids = {}, {}
+        for name, spec in (work_hours or {}).items():
+            if name not in self.detectors:
+                raise ValueError(f"work_hours given for unknown detector {name}")
+            spec = dict(spec)
+            tz = spec.pop("timezone", None) or DETECTOR_TIMEZONES.get(name)
+            if tz is None:
+                raise ValueError(f"No time zone known for {name}; give work_hours[{name!r}]['timezone']")
+            self.work_hours[name] = spec
+            self.work_grids[name] = LocalTimeGrid(self.start_gps, self.dt_seconds, self.nmax, tz)
         self.condition_samples = None
         if isinstance(conditions, str):
             preset = load_condition_preset(conditions)
@@ -391,7 +410,7 @@ class NetworkGenerator:
 
     CONDITION_KEYS = ("scale_good_days", "scale_bad_days", "shape", "up_factor_bad", "down_factor_bad")
 
-    def draw_parameters(self, rng, conditions=None):
+    def draw_parameters(self, rng, conditions=None, work_hours=None):
         """
         Draw a parameter vector: posterior samples for the detectors, fixed rates for disturbances.
 
@@ -402,7 +421,22 @@ class NetworkGenerator:
             Condition name -> {key: value} overriding the condition parameters given at
             construction or drawn from a preset (keys as in the conditions argument of the
             constructor).
+        work_hours : dict or None, optional
+            Detector name -> {key: value} overriding the work-hours parameters (sets the
+            simulator's clocks for the next simulation).
         """
+        clocks = {}
+        for name, spec in self.work_hours.items():
+            w = {**spec, **(work_hours or {}).get(name, {})}
+            missing = [k for k in WORK_HOURS_KEYS if k not in w]
+            if missing:
+                raise ValueError(f"work_hours of {name} have no value for {missing}")
+            g = self.work_grids[name]
+            clocks[name] = {
+                state: g.clock(g.rates(w["start_hour"], w["end_hour"], w[f"{state}_work"], w[f"{state}_weekend"]))
+                for state in ("up", "down")
+            }
+        self.network.clocks = clocks
         values = {}
         for name, t in self.templates.items():
             row = t["posterior"].iloc[rng.integers(len(t["posterior"]))]
@@ -435,7 +469,7 @@ class NetworkGenerator:
             })
         return [values[n] for n in self.network.param_names]
 
-    def sample(self, seed=None, conditions=None):
+    def sample(self, seed=None, conditions=None, work_hours=None):
         """
         Simulate one realization.
 
@@ -444,6 +478,8 @@ class NetworkGenerator:
         seed : int, np.random.SeedSequence or None, optional
         conditions : dict or None, optional
             Overrides of the condition parameters, see draw_parameters.
+        work_hours : dict or None, optional
+            Overrides of the work-hours parameters, see draw_parameters.
 
         Returns
         -------
@@ -460,7 +496,7 @@ class NetworkGenerator:
                 single = [b for b in breaks if len(b["detectors"]) == 1]
                 breaks = [b for b in breaks if len(b["detectors"]) > 1]
             self.network.disturbances["scheduled_exits"].breaks = breaks
-        out = self.network.simulate_duty_cycle(self.draw_parameters(rng, conditions))
+        out = self.network.simulate_duty_cycle(self.draw_parameters(rng, conditions, work_hours))
         if single:
             down = {d: out[d] != _UP for d in self.detectors}
             placed = self.schedule_profile.align(single, down, self.schedule_roles, self.start_gps, self.dt_seconds, rng)
@@ -473,7 +509,7 @@ class NetworkGenerator:
             self.network.disturbances["scheduled_exits"].breaks += placed
         return out
 
-    def sample_segments(self, seed=None, conditions=None):
+    def sample_segments(self, seed=None, conditions=None, work_hours=None):
         """
         Simulate one realization as GWOSC-style UP segment lists (arguments as in sample).
 
@@ -482,7 +518,7 @@ class NetworkGenerator:
         segments : dict
             Detector name -> array of shape (n, 2) with GPS [start, end) of each UP segment.
         """
-        realization = self.sample(seed, conditions)
+        realization = self.sample(seed, conditions, work_hours)
         return {
             name: convert_state_bit_timeseries_to_up_segments(realization[name], self.dt_seconds, self.start_gps)
             for name in self.detectors

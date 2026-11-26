@@ -26,6 +26,7 @@ micromamba run -n duty-cycle python -m pytest tests
 | `generate` | `NetworkGenerator`: the full generative model with fitted templates from O1-O4b. |
 | `schedule` | Scheduled exits from observing (calibration, commissioning): detection in timelines, the exits of past runs, and `ScheduleProfile` to draw them for future runs. |
 | `infer` | Simulation-based inference (summary statistics or permutation-invariant embeddings). |
+| `work_hours` | Local-time clocks for the working-hours rhythm (`LocalTimeGrid`, detector time zones). |
 | `utils` | GWOSC timeline loading, GPS/local time, conversions between state series, duty-factor series and segment lists. |
 
 Simulators work in an arbitrary time unit: `nmax` steps cover `duration` units (default 1, i.e. parameters
@@ -108,6 +109,7 @@ Every process of the generator is one argument of `NetworkGenerator`:
 | `shared_outages` | day-long outages shared by the LIGO sites (e.g. microseism storms): a preset | off (`None`) |
 | `conditions` | slow GOOD/BAD condition processes: a calibrated preset or explicit parameters | off (`None`) |
 | `common_cause` | random shocks hitting several detectors at once | off (`None`) |
+| `work_hours` | weekday working-hours rhythm: lock and relock durations run on a local-time clock (`{det: {start_hour, end_hour, up_work, up_weekend, down_work, down_weekend}}`) | off (`None`) |
 | `use_empirical_tails` | rare longest outages resampled from the observed ones | on (`True`) |
 
 A faithful new instance of a past run switches everything on with that run's name, e.g.

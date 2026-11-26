@@ -191,3 +191,33 @@ def test_shared_outage_presets():
     assert "ligo" in names and "o4a" in names
     p = generate.load_shared_outages("ligo")
     assert len(p["month_weights"]) == 12 and p["rate_per_day"] > 0 and p["episodes"]
+
+
+def test_work_hours_clock(fake_templates):
+    from duty_cycle import _DOWN
+    from duty_cycle.work_hours import LocalTimeGrid, local_time
+    # Local time: GPS 1356566418 is 2023-01-01 00:00 UTC, a Sunday; 16:00 PST on Dec 31
+    hour, weekday = local_time([1356566418.0], "America/Los_Angeles")
+    assert abs(hour[0] - 16.0) < 1e-6 and weekday[0] == 5
+    g = LocalTimeGrid(1356566418.0, 600.0, 6 * 24 * 14, "America/Chicago")
+    m = g.rates(8.0, 17.0, 0.2, 1.0)
+    assert abs(m.mean() - 1.0) < 1e-12 and np.isclose(m.max() / m.min(), 5.0)
+    days = 140
+    kwargs = dict(start_gps=1356566418.0, duration_days=days, dt_seconds=300, earthquakes=False,
+                  maintenance=False, common_cause={})
+    wh = {"H1": {"start_hour": 8.0, "end_hour": 17.0, "up_work": 3.0, "up_weekend": 1.0, "down_work": 0.05,
+                 "down_weekend": 1.0}}
+    gen = generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs, work_hours=wh)
+    plain = generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs)
+    hours, wd = local_time(1356566418.0 + 300.0 * np.arange(days * 288), "America/Los_Angeles")
+    work = (wd < 5) & (hours >= 8) & (hours < 17)
+    outs = [gen.sample(seed=s)["H1"] for s in range(3)]
+    base = [plain.sample(seed=s)["H1"] for s in range(3)]
+    down_work = np.mean([np.mean(o[work] == _DOWN) for o in outs])
+    down_night = np.mean([np.mean(o[~work] == _DOWN) for o in outs])
+    # Outages are held through working hours, and the detector recovers outside them
+    assert down_work > down_night + 0.2
+    assert abs(np.mean([np.mean(b[work] == _DOWN) for b in base]) - np.mean([np.mean(b[~work] == _DOWN) for b in base])) < 0.05
+    with pytest.raises(ValueError, match="no value"):
+        generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs, work_hours={"H1": {}}).sample(seed=1)
+    assert len(gen.sample_segments(seed=1, work_hours={"H1": {"down_work": 1.0}})["H1"]) > 0

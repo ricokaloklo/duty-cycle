@@ -315,7 +315,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         return {name: np.unique(np.asarray(steps, dtype=np.int64)) for name, steps in forced.items()}
 
     def _simulate_component_with_forcing(self, component, initial_state, forced_steps, forced_intervals=(),
-                                         duration_scales=None, loss_intervals=(), anchored_intervals=()):
+                                         duration_scales=None, loss_intervals=(), anchored_intervals=(), clocks=None):
         """
         Draw the segments of one component, subject to external forcing.
 
@@ -342,12 +342,17 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
 
         duration_scales, if given, is {"up": array, "down": array} of per-step multipliers
         (from condition processes) applied to segments starting at that step.
+
+        clocks, if given, is {"up": tau, "down": tau}: operational clocks (work_hours) on which
+        the durations run, tau[k] being the operational time in steps at the start of step k
+        (length nmax + 1, rate 1 beyond). The dead time runs on real time.
         """
         big = np.iinfo(np.int64).max
         steps = np.unique(np.asarray(forced_steps, dtype=np.int64))
         clean = lambda x: sorted((int(a), int(b), int(st)) for a, b, st in x if int(b) > int(a))
         intervals, losses, anchored = clean(forced_intervals), clean(loss_intervals), clean(anchored_intervals)
-        if len(steps) == 0 and not intervals and not losses and not anchored and duration_scales is None:
+        if (len(steps) == 0 and not intervals and not losses and not anchored and duration_scales is None
+                and clocks is None):
             states, lengths = component.simulate_segment_lengths(initial_state, self.nmax)
             return np.repeat(states, lengths)
         starts = np.array([a for a, _, _ in intervals], dtype=np.int64)
@@ -374,10 +379,12 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                 (end, down_restart), preset = preset, None
             else:
                 down_restart = _UP
-                if duration_scales is None:
+                scale = 1.0 if duration_scales is None else duration_scales["up" if state == _UP else "down"][t]
+                if clocks is not None:
+                    end = self._clock_end(component, state, t, scale, clocks["up" if state == _UP else "down"])
+                elif duration_scales is None:
                     end = t + int(component.sample_segment_lengths(state, 1)[0])
                 else:
-                    scale = duration_scales["up" if state == _UP else "down"][t]
                     end = t + int(component.sample_segment_lengths_scaled(state, 1, scale)[0])
             k = int(np.searchsorted(starts, t, side="left"))  # first interval starting at or after t
             if state == _UP:
@@ -420,6 +427,18 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             output[t:min(hold_end, self.nmax)] = _DOWN
             t, state = hold_end, restart
         return output
+
+    def _clock_end(self, component, state, t, scale, tau):
+        """End step of a segment starting at step t whose duration (scaled, dead time on real time)
+        runs on the operational clock tau."""
+        dead = getattr(component.duration_distribution(state), "t_dead", 0.0)
+        x = float(component.sample_durations(state, 1)[0])
+        excess = max(x - dead, 0.0) * scale / component.dt  # in operational steps
+        start = t + dead / component.dt
+        n = len(tau) - 1
+        target = (np.interp(start, np.arange(n + 1.0), tau) if start <= n else tau[-1] + start - n) + excess
+        end = np.interp(target, tau, np.arange(n + 1.0)) if target <= tau[-1] else n + target - tau[-1]
+        return t + int(min(max(np.ceil(end - t - 1e-9), 1), self.nmax + 1))
 
     def _simulate_segments(self, initial_state_dict):
         """Event-driven equivalent of _simulate: draws whole segments instead of single steps."""
@@ -475,6 +494,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             output[name] = self._simulate_component_with_forcing(
                 component, initial_state, forced[name], intervals[name], duration_scales=scales.get(name),
                 loss_intervals=self._loss_intervals[name], anchored_intervals=self._event_intervals[name],
+                clocks=getattr(self, "clocks", {}).get(name),
             )
 
         # Keep the same key order as the step-wise simulation
