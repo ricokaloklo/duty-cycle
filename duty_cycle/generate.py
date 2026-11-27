@@ -125,14 +125,17 @@ def load_condition_preset(name):
     -------
     preset : dict
         {"conditions": {condition: [detectors]}, "samples": pd.DataFrame with columns
-        "<condition>:<key>" (posterior samples), "notes": str}.
+        "<condition>:<key>" (posterior samples), "templates": {detector: template name},
+        "notes": str}. Presets fitted jointly with the templates also have the template parameters
+        of every sample, in columns "<detector>:<parameter>" ("templates" names the template each
+        detector was fitted with).
     """
     index = json.load(open(CONDITION_DIR / "index.json"))
     if name not in index:
         raise KeyError(f"Unknown condition preset {name}; available: {sorted(index)}")
     meta = index[name]
     return {"conditions": meta["conditions"], "samples": pd.read_csv(CONDITION_DIR / meta["file"]),
-            "notes": meta.get("notes", "")}
+            "templates": meta.get("templates", {}), "notes": meta.get("notes", "")}
 
 
 def _catalog_rate_per_day(path):
@@ -218,8 +221,11 @@ class NetworkGenerator:
     conditions : str, dict or None, optional
         The name of a calibrated preset (see available_condition_presets; e.g. "o4b": a
         condition for the whole network and one per detector, with parameters drawn from their
-        calibration posterior for every realization; detectors of the preset that are not in
-        the network are dropped), or
+        posterior for every realization; detectors of the preset that are not in the network are
+        dropped). The presets were fitted jointly with the templates (exact likelihood), so a
+        detector that uses the preset's own template (e.g. "o4b_H1" with "o4b") takes its
+        template parameters from the same posterior sample as the conditions; other detectors
+        draw from their template's posterior as usual. Or
         condition name -> {"detectors": [...], "scale_good_days", "scale_bad_days", "shape",
         "up_factor_bad", "down_factor_bad"}: slow GOOD/BAD processes, each covering the listed
         detectors (e.g. one for the whole network and one per detector). GOOD and BAD stretches
@@ -258,6 +264,7 @@ class NetworkGenerator:
         work_hours=None,
     ):
         self.detectors = list(templates)
+        self.template_names = dict(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}
         self.start_gps = float(start_gps)
         self.dt_seconds = float(dt_seconds)
@@ -382,9 +389,16 @@ class NetworkGenerator:
             self.work_hours[name] = spec
             self.work_grids[name] = LocalTimeGrid(self.start_gps, self.dt_seconds, self.nmax, tz)
         self.condition_samples = None
+        # Detectors whose template parameters come from the condition preset's joint samples
+        self.joint_template_detectors = []
         if isinstance(conditions, str):
             preset = load_condition_preset(conditions)
             self.condition_samples = preset["samples"]
+            self.joint_template_detectors = [
+                name for name, t in preset["templates"].items()
+                if self.template_names.get(name) == t
+                and any(c.startswith(f"{name}:") for c in self.condition_samples.columns)
+            ]
             conditions = {
                 name: {"detectors": [d for d in members if d in self.detectors]}
                 for name, members in preset["conditions"].items()
@@ -438,9 +452,16 @@ class NetworkGenerator:
             }
         self.network.clocks = clocks
         values = {}
+        row = None
+        if self.condition_samples is not None and self.conditions:
+            row = self.condition_samples.iloc[rng.integers(len(self.condition_samples))]
         for name, t in self.templates.items():
-            row = t["posterior"].iloc[rng.integers(len(t["posterior"]))]
-            for param, value in row.items():
+            if row is not None and name in self.joint_template_detectors:
+                # Joint preset: the template parameters of the same posterior sample as the conditions
+                trow = pd.Series({c.split(":", 1)[1]: row[c] for c in row.index if c.startswith(f"{name}:")})
+            else:
+                trow = t["posterior"].iloc[rng.integers(len(t["posterior"]))]
+            for param, value in trow.items():
                 if param.startswith(("scale_up", "scale_down", "initial_deadtime")):
                     value = value / 24.0  # hours -> days
                 values[f"{param}^{name}"] = value
@@ -449,9 +470,6 @@ class NetworkGenerator:
             values[f"rate^{name}"] = c["rate_per_day"]
         if self.shared_outages is not None:
             values["rate^shared_outages"] = self.shared_outages["rate"]
-        row = None
-        if self.condition_samples is not None and self.conditions:
-            row = self.condition_samples.iloc[rng.integers(len(self.condition_samples))]
         for name, condition in self.conditions.items():
             c = dict(condition)
             if row is not None:

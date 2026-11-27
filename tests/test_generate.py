@@ -154,6 +154,33 @@ def test_condition_preset(fake_templates, tmp_path, monkeypatch):
     assert len(gen.sample(seed=1)["H1"]) == 20 * 1440
 
 
+def test_joint_condition_preset(fake_templates, tmp_path, monkeypatch):
+    """Presets fitted jointly with the templates carry the template parameters of each sample."""
+    cdir = tmp_path / "conditions"
+    cdir.mkdir()
+    keys = generate.NetworkGenerator.CONDITION_KEYS
+    tmpl = pd.read_csv(fake_templates / "fake_X1.csv").iloc[0]
+    rows = []
+    for k, s in enumerate((2.0, 4.0)):
+        rows.append({**{f"net:{c}": v for c, v in zip(keys, (8.0, s, 1.0, 0.2, 5.0))},
+                     **{f"H1:{p}": (100.0 + k if p == "scale_up" else v) for p, v in tmpl.items()}})
+    pd.DataFrame(rows).to_csv(cdir / "j.csv", index=False)
+    json.dump({"j": {"file": "j.csv", "conditions": {"net": ["H1", "L1"]}, "templates": {"H1": "fake_X1"}}},
+              open(cdir / "index.json", "w"))
+    monkeypatch.setattr(generate, "CONDITION_DIR", cdir)
+    gen = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220, duration_days=20,
+                                    earthquakes=False, maintenance=False, conditions="j")
+    assert gen.joint_template_detectors == ["H1"]
+    for seed in range(6):
+        v = dict(zip(gen.network.param_names, gen.draw_parameters(np.random.default_rng(seed))))
+        # H1's template and the conditions come from the same row; L1 draws from its own template
+        assert v["scale_up^H1"] * 24 == pytest.approx(100.0 + (v["scale_down^net"] == 4.0))
+        assert v["scale_up^L1"] * 24 < 10
+    # Without the preset's detector on its template, no template columns are used
+    assert generate.NetworkGenerator({"L1": "fake_X1"}, start_gps=1368195220, duration_days=20, earthquakes=False,
+                                     maintenance=False, conditions="j").joint_template_detectors == []
+
+
 def test_shared_outages_switch_and_roles(fake_templates):
     from duty_cycle import _DOWN
     spec = {"rate_per_day": 0.5, "month_weights": None, "detectors": ["H1", "L1"],

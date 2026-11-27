@@ -1,27 +1,49 @@
 {
- "o3": {
-  "file": "o3.csv",
+ "o1": {
+  "file": "o1.csv",
   "conditions": {
    "net": [
     "H1",
-    "L1",
-    "V1"
+    "L1"
    ],
    "c_H1": [
     "H1"
    ],
    "c_L1": [
     "L1"
-   ],
-   "c_V1": [
-    "V1"
    ]
   },
+  "templates": {
+   "H1": "o1_H1",
+   "L1": "o1_L1"
+  },
   "runs": [
-   "o3a",
-   "o3b"
+   "o1"
   ],
-  "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o3a/o3b template. Scales in days."
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o1 templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Scales in days."
+ },
+ "o2": {
+  "file": "o2.csv",
+  "conditions": {
+   "net": [
+    "H1",
+    "L1"
+   ],
+   "c_H1": [
+    "H1"
+   ],
+   "c_L1": [
+    "L1"
+   ]
+  },
+  "templates": {
+   "H1": "o2_H1",
+   "L1": "o2_L1"
+  },
+  "runs": [
+   "o2"
+  ],
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o2 templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Scales in days."
  },
  "o3a": {
   "file": "o3a.csv",
@@ -41,10 +63,15 @@
     "V1"
    ]
   },
+  "templates": {
+   "H1": "o3a_H1",
+   "L1": "o3a_L1",
+   "V1": "o3a_V1"
+  },
   "runs": [
    "o3a"
   ],
-  "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o3a template. Scales in days."
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o3a templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Scales in days."
  },
  "o3b": {
   "file": "o3b.csv",
@@ -64,10 +91,38 @@
     "V1"
    ]
   },
+  "templates": {
+   "H1": "o3b_H1",
+   "L1": "o3b_L1",
+   "V1": "o3b_V1"
+  },
   "runs": [
    "o3b"
   ],
-  "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o3b template. Scales in days."
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o3b templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Scales in days."
+ },
+ "o4a": {
+  "file": "o4a.csv",
+  "conditions": {
+   "net": [
+    "H1",
+    "L1"
+   ],
+   "c_H1": [
+    "H1"
+   ],
+   "c_L1": [
+    "L1"
+   ]
+  },
+  "templates": {
+   "H1": "o4a_H1",
+   "L1": "o4a_L1"
+  },
+  "runs": [
+   "o4a"
+  ],
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o4a templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Scales in days."
  },
  "o4b": {
   "file": "o4b.csv",
@@ -87,66 +142,14 @@
     "V1"
    ]
   },
+  "templates": {
+   "H1": "o4b_H1",
+   "L1": "o4b_L1",
+   "V1": "o4b_V1"
+  },
   "runs": [
    "o4b"
   ],
-  "notes": "Posterior samples (neural posterior estimation on 30 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o4b template. Scales in days."
- },
- "o1": {
-  "file": "o1.csv",
-  "conditions": {
-   "net": [
-    "H1",
-    "L1"
-   ],
-   "c_H1": [
-    "H1"
-   ],
-   "c_L1": [
-    "L1"
-   ]
-  },
-  "runs": [
-   "o1"
-  ],
-  "notes": "Posterior samples (neural posterior estimation on 19 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o1 template. Scales in days."
- },
- "o2": {
-  "file": "o2.csv",
-  "conditions": {
-   "net": [
-    "H1",
-    "L1"
-   ],
-   "c_H1": [
-    "H1"
-   ],
-   "c_L1": [
-    "L1"
-   ]
-  },
-  "runs": [
-   "o2"
-  ],
-  "notes": "Posterior samples (neural posterior estimation on 19 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o2 template. Scales in days."
- },
- "o4a": {
-  "file": "o4a.csv",
-  "conditions": {
-   "net": [
-    "H1",
-    "L1"
-   ],
-   "c_H1": [
-    "H1"
-   ],
-   "c_L1": [
-    "L1"
-   ]
-  },
-  "runs": [
-   "o4a"
-  ],
-  "notes": "Posterior samples (neural posterior estimation on 19 summary statistics: detrended weekly duty-factor correlations, spreads and autocorrelations, consecutive-lock correlation, joint downtime, duty factors, Kaplan-Meier survival of locks and relocks) of a network condition and one condition per detector, calibrated with each detector on its own o4a template. Scales in days."
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o4b templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Scales in days."
  }
 }
