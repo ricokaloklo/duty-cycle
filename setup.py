@@ -25,6 +25,7 @@ setuptools.setup(
         "obspy",
         "tqdm",
         "getdist",
+        "numba",
     ],
     package_data={
         "duty_cycle": [
@@ -62,6 +63,7 @@ setuptools.setup(
             'data/fits/*.csv',
             'data/conditions/index.json',
             'data/conditions/*.csv',
+            'data/earthquake_catalogs/*.csv',
         ]
     },
     classifiers=[

@@ -21,6 +21,7 @@ micromamba run -n duty-cycle python -m pytest tests
 | `simulate` | Single-detector simulators: `MemorylessMarkovChain`, `WeibullVLMC` (shifted Weibull UP/DOWN durations), `WeibullMixtureVLMC` (Weibull mixtures per state). Segment-wise sampling by default, step-wise reference with `method="stepwise"`. |
 | `simulate_network` | `IndependentUpDownSegmentsNetworkSimulator`: several detectors plus external disturbances. |
 | `simulate_external` | Disturbances: `MagnitudeDependentTeleseismicActivity` (earthquakes from a USGS catalog, per-detector loss probability vs magnitude and distance), `ScheduledMaintenance` (weekly local-time maintenance), `CommonCauseDisturbance` (shocks shared by several detectors), `TeleseismicActivity` (every event knocks everyone down). |
+| `condition_likelihood`, `condition_fit` | Exact likelihood of the condition processes (hidden Markov model over GOOD/BAD states, jointly with the templates and optional work-hours clocks) and the fits of the observing runs that produce the condition presets. |
 | `likelihood` | Exact likelihood of independent-segment models (`independent_segments_log_likelihood`, bilby wrapper) and `SegmentData` to build its inputs from simulated series or GWOSC segment lists, with censoring. |
 | `durations` | `ShiftedWeibullMixture` duration distribution. |
 | `generate` | `NetworkGenerator`: the full generative model with fitted templates from O1-O4b. |
@@ -172,11 +173,31 @@ conditions = {
 }
 ```
 
-The presets come from the exact likelihood of the timelines: with exponential GOOD/BAD stretches
-(shape 1) the conditions form a hidden Markov chain, and the forward algorithm sums over the unobserved
-GOOD/BAD sequence; the conditions and the templates are fitted together by nested sampling.
-`duty_cycle.calibrate` (neural posterior estimation on summary statistics) remains available for
-conditions with other shapes.
+The presets come from the exact likelihood of the timelines (`duty_cycle.condition_likelihood`): with
+exponential GOOD/BAD stretches (shape 1) the conditions form a hidden Markov chain, and the forward
+algorithm sums over the unobserved GOOD/BAD sequence; the conditions and the templates are fitted
+together by nested sampling. `duty_cycle.condition_fit` prepares a run's data as in the fits
+(maintenance, planned breaks and scheduled exits as interruptions, earthquake outages left out,
+earthquakes as a competing risk from the run's USGS catalog in `data/earthquake_catalogs`) and
+reproduces a preset:
+
+```bash
+python -m duty_cycle.condition_fit o4a --outdir cond_fits --npool 16 --export my_presets
+```
+
+```python
+from duty_cycle.condition_fit import make_likelihood, fit_run, condition_preset
+
+like, priors = make_likelihood("o4a")   # ConditionLikelihood (callable on a parameter dict) + bilby priors
+result = fit_run("o4a", outdir="cond_fits", npool=16)   # dynesty, nlive 1000, as for the shipped presets
+samples, meta = condition_preset(result.posterior, "o4a")
+```
+
+`--work-hours` adds the working-hours clocks to the fit, `--fixed-templates` keeps each template at
+its best sample, and `--replay-shared` censors the shared outages (for use with
+`shared_outages=run`). A likelihood call takes ~3 ms (with numba); the O1 joint fit with nlive 1000
+takes ~4 min on 30 cores and reproduces the shipped one (ln Z -2196.0 against -2195.9). `duty_cycle.calibrate` (neural posterior estimation on summary
+statistics) remains available for conditions with other shapes.
 
 ## The model and where its numbers come from
 
