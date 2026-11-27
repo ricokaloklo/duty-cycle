@@ -80,7 +80,7 @@ class NetworkSimulator(Simulator):
                     raise ValueError(f"Component '{component_name}' affected by disturbance '{disturbance_name}' is not in the network components.")
         self.disturbed_components = disturbed_components
 
-    def unpack_params(self, simulation_params, use_torch=True):
+    def unpack_params(self, simulation_params):
         """
         Unpack simulation parameters for all components and disturbances in the network.
 
@@ -88,8 +88,6 @@ class NetworkSimulator(Simulator):
         ----------
         simulation_params : array-like
             An array or list of simulation parameters.
-        use_torch : bool, optional
-            Whether to keep the parameters as torch tensors if they are provided as such. By default True.
 
         Returns
         -------
@@ -106,7 +104,7 @@ class NetworkSimulator(Simulator):
                 if full_param_name in self.param_names:
                     index = self.param_names.index(full_param_name)
                     indices_to_extract.append(index)
-            component.params = component.unpack_params(simulation_params[indices_to_extract], use_torch=use_torch)
+            component.params = component.unpack_params(simulation_params[indices_to_extract])
 
     def simulate_duty_cycle(self, simulation_params):
         """
@@ -526,7 +524,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         output : dict
             A dictionary containing the simulation results.
         """
-        self.unpack_params(simulation_params, use_torch=True)
+        self.unpack_params(simulation_params)
 
         # Fill kwargs_dict for each component
         kwargs_dict = {p: {} for p in ['initial_state_dict', 'idx_lastchange_dict', 'cont_up_time_dict', 'cont_down_time_dict']}

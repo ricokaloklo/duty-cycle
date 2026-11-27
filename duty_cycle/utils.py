@@ -1,12 +1,7 @@
 import numpy as np
 import pandas as pd
-import torch
-from torch import distributions as dist
-from torch.distributions import constraints
-from torch import nn
 import os, pathlib
 import json
-from sbi.neural_nets import embedding_nets
 
 from . import _UP, _DOWN
 
@@ -33,34 +28,6 @@ def load_earthquake_catalog():
     )
     eq_catalog = pd.read_csv(eq_catalog_csv_path)
     return eq_catalog
-
-# From https://github.com/pytorch/pytorch/issues/11412
-class LogUniform(dist.TransformedDistribution):
-    arg_constraints = {
-        "low": constraints.dependent,
-        "high": constraints.dependent,
-    }
-
-    def __init__(self, low, high):
-        if type(low) is not torch.Tensor:
-            low = torch.tensor(low)
-        if type(high) is not torch.Tensor:
-            high = torch.tensor(high)
-
-        self.low = low
-        self.high = high
-
-        super(LogUniform, self).__init__(
-            dist.Uniform(
-                self.low.log(),
-                self.high.log()
-            ),
-            dist.ExpTransform()
-        )
-
-    @constraints.dependent_property(is_discrete=False, event_dim=0)
-    def support(self):
-        return constraints.interval(self.low, self.high)
 
 def find_contiguous_up_and_down_segments(bit_ts):
     """

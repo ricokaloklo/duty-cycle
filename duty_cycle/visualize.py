@@ -65,34 +65,5 @@ def visualize_duty_cycle(bit_ts, dt, use_tex=True):
     plt.rcParams = original_rcParams
     return fig
 
-def visualize_posterior(
-    posterior_samples,
-    names=None,
-    labels=None,
-    truths=None,
-    **kwargs,
-):
-    import getdist
-    from getdist import plots
-
-    # Strip the '$' at the beginning and end of each label, if they exist
-    _labels = [ label[1:-1] if (isinstance(label, str) and label.startswith("$") and label.endswith("$")) else label for label in labels ] if labels is not None else None
-    samples = getdist.MCSamples(samples=posterior_samples, names=names, labels=_labels)
-
-    g = plots.get_subplot_plotter(width_inch=9, scaling=False, rc_sizes=True)
-    g.settings.figure_legend_frame = False
-    g.settings.legend_fontsize = 12
-
-    _ = g.triangle_plot(
-        [samples],
-        **kwargs,
-    )
-
-    if truths is not None:
-        g.add_param_markers(truths, color="grey", ls="--", lw=1.2)
-
-    return g
-
 # Define aliases for the functions
 plot_duty_cycle = visualize_duty_cycle
-plot_posterior = visualize_posterior

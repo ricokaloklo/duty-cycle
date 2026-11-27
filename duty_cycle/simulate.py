@@ -86,7 +86,7 @@ class Simulator:
         else:
             self.rng = np.random.default_rng(seed_or_rng)
 
-    def unpack_params(self, simulation_params, use_torch=True):
+    def unpack_params(self, simulation_params):
         """
         Unpack the simulation parameters into a dictionary.
 
@@ -94,23 +94,13 @@ class Simulator:
         ----------
         simulation_params : array-like
             The parameters of the duty cycle model.
-        use_torch : bool, optional
-            Whether to keep the parameters as torch tensors if they are provided as such. By default True.
 
         Returns
         -------
         params_dict : dict
             A dictionary mapping parameter names to their values.
         """
-        import torch
-        if type(simulation_params) is torch.Tensor:
-            if use_torch:
-                return dict(zip(self.param_names, [p.item() for p in simulation_params]))
-            else:
-                # Move the tensor to CPU and detach it
-                return dict(zip(self.param_names, simulation_params.detach().cpu().numpy()))
-        else:
-            return dict(zip(self.param_names, simulation_params))
+        return dict(zip(self.param_names, simulation_params))
 
     def simulate_duty_cycle(self, simulation_params):
         """
@@ -436,7 +426,7 @@ class MemorylessMarkovChain(IndependentUpDownSegments):
     def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
         if initial_state is None:
             initial_state = self.default_initial_state
-        self.params = self.unpack_params(simulation_params, use_torch=True)
+        self.params = self.unpack_params(simulation_params)
 
         return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)
 
@@ -521,7 +511,7 @@ class WeibullVLMC(IndependentUpDownSegments):
     def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
         if initial_state is None:
             initial_state = self.default_initial_state
-        self.params = self.unpack_params(simulation_params, use_torch=True)
+        self.params = self.unpack_params(simulation_params)
 
         # Sanity check
         assert self.params["scale_up"] > 0, "scale_up must be positive"
@@ -644,7 +634,7 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
     def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
         if initial_state is None:
             initial_state = self.default_initial_state
-        self.params = self.unpack_params(simulation_params, use_torch=True)
+        self.params = self.unpack_params(simulation_params)
         # Validate the parameters
         self.duration_distribution(_UP)
         self.duration_distribution(_DOWN)

@@ -112,14 +112,14 @@ CONDITION_DIR = pathlib.Path(__file__).resolve().parent / "data" / "conditions"
 
 
 def available_condition_presets():
-    """Names of the calibrated condition presets shipped with the package (e.g. "o3", "o4b")."""
+    """Names of the condition presets shipped with the package (e.g. "o4a", "o4b")."""
     path = CONDITION_DIR / "index.json"
     return sorted(json.load(open(path))) if path.exists() else []
 
 
 def load_condition_preset(name):
     """
-    Load a calibrated condition preset.
+    Load a condition preset.
 
     Returns
     -------
@@ -219,7 +219,7 @@ class NetworkGenerator:
         (the default), exits of one detector alone are placed preferentially while other
         detectors are down, as observed (ScheduleProfile.align).
     conditions : str, dict or None, optional
-        The name of a calibrated preset (see available_condition_presets; e.g. "o4b": a
+        The name of a preset (see available_condition_presets; e.g. "o4b": a
         condition for the whole network and one per detector, with parameters drawn from their
         posterior for every realization; detectors of the preset that are not in the network are
         dropped). The presets were fitted jointly with the templates (exact likelihood), so a

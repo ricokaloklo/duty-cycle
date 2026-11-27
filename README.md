@@ -7,7 +7,7 @@ fit them to real observing runs, and generate new instances of past runs or of p
 
 ```bash
 micromamba create -n duty-cycle -c conda-forge python=3.12 numpy scipy pandas matplotlib \
-    pytorch sbi kdepy obspy tqdm getdist bilby "dynesty<3" pytest
+    numba obspy bilby "dynesty<3" pytest
 micromamba run -n duty-cycle pip install --no-deps -e .
 micromamba run -n duty-cycle python -m pytest tests
 ```
@@ -26,7 +26,6 @@ micromamba run -n duty-cycle python -m pytest tests
 | `durations` | `ShiftedWeibullMixture` duration distribution. |
 | `generate` | `NetworkGenerator`: the full generative model with fitted templates from O1-O4b. |
 | `schedule` | Scheduled exits from observing (calibration, commissioning): detection in timelines, the exits of past runs, and `ScheduleProfile` to draw them for future runs. |
-| `infer` | Simulation-based inference (summary statistics or permutation-invariant embeddings). |
 | `work_hours` | Local-time clocks for the working-hours rhythm (`LocalTimeGrid`, detector time zones). |
 | `utils` | GWOSC timeline loading, GPS/local time, conversions between state series, duty-factor series and segment lists. |
 
@@ -108,7 +107,7 @@ Every process of the generator is one argument of `NetworkGenerator`:
 | `planned_breaks` | known breaks (vents, long commissioning): a run name or a list | off (`None`) |
 | `scheduled_exits` | calibration / commissioning exits: a run name (real times) or a profile | off (`None`) |
 | `shared_outages` | day-long outages shared by the LIGO sites (e.g. microseism storms): a preset | off (`None`) |
-| `conditions` | slow GOOD/BAD condition processes: a calibrated preset or explicit parameters | off (`None`) |
+| `conditions` | slow GOOD/BAD condition processes: a fitted preset or explicit parameters | off (`None`) |
 | `common_cause` | random shocks hitting several detectors at once | off (`None`) |
 | `work_hours` | weekday working-hours rhythm: lock and relock durations run on a local-time clock (`{det: {start_hour, end_hour, up_work, up_weekend, down_work, down_weekend}}`) | off (`None`) |
 | `use_empirical_tails` | rare longest outages resampled from the observed ones | on (`True`) |
@@ -196,8 +195,7 @@ samples, meta = condition_preset(result.posterior, "o4a")
 `--work-hours` adds the working-hours clocks to the fit, `--fixed-templates` keeps each template at
 its best sample, and `--replay-shared` censors the shared outages (for use with
 `shared_outages=run`). A likelihood call takes ~3 ms (with numba); the O1 joint fit with nlive 1000
-takes ~4 min on 30 cores and reproduces the shipped one (ln Z -2196.0 against -2195.9). `duty_cycle.calibrate` (neural posterior estimation on summary
-statistics) remains available for conditions with other shapes.
+takes ~4 min on 30 cores and reproduces the shipped one (ln Z -2196.0 against -2195.9).
 
 ## The model and where its numbers come from
 
