@@ -86,11 +86,33 @@ def test_segments_with_times_censoring():
     assert segs[0][0] == 10                         # the first (left-truncated) segment is dropped
 
 
+def test_generator_hazard_gives_the_simulated_survival():
+    """exp(-integral of the generator-form hazard) = prod_e (1 - p_e [F_e(t) - F_e(s)]), the
+    probability that no event hits a lock over [s, t] in the simulator."""
+    from duty_cycle.condition_fit import _catalog, earthquake_hazard
+    from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity
+    eq = MagnitudeDependentTeleseismicActivity(nmax=1)
+    t0, mag, dist, p = _catalog("o4a", "H1")
+    keep = p > 1e-4
+    t0, mag, dist, p = t0[keep], mag[keep], dist[keep], p[keep]
+    e = int(np.argmin(np.abs(p - 0.5)))                    # an event with a 50% chance of a loss
+    s = t0[e] - 600.0
+    t = np.linspace(s, t0[e] + 6 * 3600, 20001)
+    h = earthquake_hazard("o4a", "H1", "generator")(t, s)
+    integral = np.concatenate([[0], np.cumsum(0.5 * (h[1:] + h[:-1]) * np.diff(t))])
+    surv = np.prod(1 - p * (eq.loss_time_cdf(t[:, None] - t0, mag, dist) - eq.loss_time_cdf(s - t0, mag, dist)), axis=1)
+    assert -integral[-1] == pytest.approx(np.log(surv[-1]), rel=1e-3)
+    assert 1 - surv[-1] > 0.3                              # the check covers a sizeable hazard
+    h_sum = earthquake_hazard("o4a", "H1", "sum")(t)
+    assert np.all(h >= h_sum - 1e-15) and h[0] == pytest.approx(h_sum[0])
+
+
 def test_o4a_matches_the_shipped_fit():
     """Regression: the O4a likelihood at the first sample of the shipped preset."""
     from duty_cycle.condition_fit import make_likelihood
-    from duty_cycle.generate import CONDITION_DIR
-    like, priors = make_likelihood("o4a")
+    from duty_cycle.generate import CONDITION_DIR, load_condition_preset
+    form = load_condition_preset("o4a")["fit_config"]["earthquake_hazard_form"]
+    like, priors = make_likelihood("o4a", earthquake_hazard_form=form)
     assert set(priors) == set(like.param_names)
     row = pd.read_csv(CONDITION_DIR / "o4a.csv").iloc[0]
     p = {}
@@ -98,7 +120,7 @@ def test_o4a_matches_the_shipped_fit():
         c, k = n.split(":", 1)
         p[n] = (row[f"{c}:scale_good_days"] if k == "mean_good_days" else
                 row[f"{c}:scale_bad_days"] if k == "mean_bad_days" else row[n])
-    assert like(p) == pytest.approx(-3307.606224148851, abs=1e-6)
+    assert like(p) == pytest.approx(-3257.3064089510776, abs=1e-6)
 
 
 def test_preset_export_round_trip(tmp_path, monkeypatch):
@@ -117,3 +139,53 @@ def test_preset_export_round_trip(tmp_path, monkeypatch):
                                     maintenance=False, conditions="o4a")
     assert gen.joint_template_detectors == ["H1"]
     assert len(gen.sample(seed=0)["H1"]) == 10 * 1440
+
+
+def test_preset_fit_config_and_work_hours(tmp_path, monkeypatch):
+    from duty_cycle import generate
+    from duty_cycle.condition_fit import export_preset, fit_config
+    from duty_cycle.work_hours import WORK_HOURS_KEYS
+    rng = np.random.default_rng(2)
+    tmpl = generate.load_template("o4a_H1")["posterior"].iloc[0]
+    wh = dict(zip(WORK_HOURS_KEYS, (8.0, 17.0, 0.5, 1.0, 2.0, 1.0)))
+    post = pd.DataFrame([{**params(["net", "c_H1"], good=g, bad=1.0), **{f"H1:{k}": v for k, v in tmpl.items()},
+                          **{f"wh_H1:{k}": v * (1 + 0.01 * i) for k, v in wh.items()}}
+                         for i, g in enumerate(rng.uniform(5, 50, 20))])
+    config = fit_config("o4a", ["H1"], work_hours=True, earthquake_hazard_form="generator", nlive=1000)
+    export_preset(post, "o4a", tmp_path, nsample=50, fit_config=config)
+    monkeypatch.setattr(generate, "CONDITION_DIR", tmp_path)
+    preset = generate.load_condition_preset("o4a")
+    assert preset["fit_config"] == config
+    assert all(f"wh_H1:{k}" in preset["samples"].columns for k in WORK_HOURS_KEYS)
+    assert "work-hours" in preset["notes"] and "without shared_outages" in preset["notes"]
+    kw = dict(start_gps=1368975618, duration_days=10, earthquakes=False, maintenance=False, conditions="o4a")
+    gen = generate.NetworkGenerator({"H1": "o4a_H1"}, **kw)
+    assert gen.preset_work_hours == ["H1"]
+    gen.draw_parameters(np.random.default_rng(0))
+    assert set(gen.network.clocks) == {"H1"}
+    # Explicit work hours win over the preset's
+    gen.draw_parameters(np.random.default_rng(0), work_hours={"H1": {"up_work": 1.0, "up_weekend": 1.0,
+                                                                     "down_work": 1.0, "down_weekend": 1.0}})
+    assert np.allclose(np.diff(gen.network.clocks["H1"]["up"]), 1.0)
+    with pytest.raises(ValueError, match="shared outages in the data"):
+        generate.NetworkGenerator({"H1": "o4a_H1"}, shared_outages="o4a", **kw)
+
+
+def test_shipped_preset_config():
+    from duty_cycle.generate import load_condition_preset
+    config = load_condition_preset("o4b")["fit_config"]
+    assert config["shared_outages_in_data"] and not config["work_hours"] and config["earthquake_hazard_form"] == "generator"
+
+
+def test_span_cuts_the_run():
+    """A fit span inside the run: segments cut at its ends, forced-loss rate from its own events."""
+    from duty_cycle.condition_fit import forced_loss_rate, run_detector
+    from duty_cycle.utils import OBSERVING_RUN_SPANS
+    rs, re_ = OBSERVING_RUN_SPANS["o4a"]
+    mid = rs + 0.5 * (re_ - rs)
+    full, first, second = (run_detector("o4a", "H1", span=s) for s in (None, (rs, mid), (mid, re_)))
+    assert np.all(3600 * (first.t0 + first.dur) <= mid + 1e-3) and np.all(3600 * second.t0 >= mid - 1e-3)
+    n = lambda d: int(d.is_up.sum())
+    assert abs(n(first) + n(second) - n(full)) <= 2      # the lock across the cut counts in both halves
+    r = lambda s: forced_loss_rate("o4a", "H1", span=s) * (s[1] - s[0])
+    assert r((rs, mid)) + r((mid, re_)) == pytest.approx(r((rs, re_)))

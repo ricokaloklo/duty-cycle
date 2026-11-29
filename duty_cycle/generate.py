@@ -28,6 +28,7 @@ import functools
 import json
 import os
 import pathlib
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -51,9 +52,11 @@ FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
 # M>=5 events per day in the bundled 2025 USGS catalog
 DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
 # Lock losses of different detectors within 10 min of each other occur well beyond chance in
-# O1-O4b, but in the logbooks they are exits coordinated between the sites (calibration,
-# commissioning) or earthquakes: once those are taken out (duty_cycle.schedule, the earthquake
-# model) no excess is left, so there are no random shared shocks by default.
+# O1-O4b. Apart from earthquakes, they are labelled scheduled exits (duty_cycle.schedule): round-time
+# exits, and coincident losses of two detectors ("coordinated"). The logbooks confirm only some of the
+# coordinated ones as planned (about a third in O4b); the rest are unexplained coincidences, which the
+# exits replay (past runs) or the schedule profiles (new runs) reproduce at their observed rate.
+# There are therefore no random shared shocks by default.
 
 
 def available_templates():
@@ -126,16 +129,22 @@ def load_condition_preset(name):
     preset : dict
         {"conditions": {condition: [detectors]}, "samples": pd.DataFrame with columns
         "<condition>:<key>" (posterior samples), "templates": {detector: template name},
-        "notes": str}. Presets fitted jointly with the templates also have the template parameters
-        of every sample, in columns "<detector>:<parameter>" ("templates" names the template each
-        detector was fitted with).
+        "notes": str, "fit_config": dict}. Presets fitted jointly with the templates also have the
+        template parameters of every sample, in columns "<detector>:<parameter>" ("templates" names
+        the template each detector was fitted with), and fits with work-hours clocks their
+        parameters in columns "wh_<detector>:<key>". fit_config holds the settings of the fit
+        (condition_fit.fit_config); presets without it were fitted with the shared outages in the
+        data, without work hours and with the "sum" earthquake hazard.
     """
     index = json.load(open(CONDITION_DIR / "index.json"))
     if name not in index:
         raise KeyError(f"Unknown condition preset {name}; available: {sorted(index)}")
     meta = index[name]
+    # Presets exported before fit_config was recorded: shared outages in the data, no work hours, "sum" hazard
+    config = {"shared_outages_in_data": True, "work_hours": False, "earthquake_hazard_form": "sum",
+              **meta.get("fit_config", {})}
     return {"conditions": meta["conditions"], "samples": pd.read_csv(CONDITION_DIR / meta["file"]),
-            "templates": meta.get("templates", {}), "notes": meta.get("notes", "")}
+            "templates": meta.get("templates", {}), "notes": meta.get("notes", ""), "fit_config": config}
 
 
 def _catalog_rate_per_day(path):
@@ -198,8 +207,9 @@ class NetworkGenerator:
     common_cause : dict, list of dict or None, optional
         {"rate_per_day": float, "hit_probability": {name: p}}, or a list of such processes
         (e.g. one per pair of detectors): random shocks that take down several detectors at
-        once. None (the default) or {} for none: in past runs, coincident lock losses were
-        coordinated exits (see scheduled_exits) or earthquakes.
+        once. None (the default) or {} for none: coincident lock losses of past runs are earthquakes
+        or labelled scheduled exits, replayed or drawn from a schedule profile (see scheduled_exits;
+        the labels include coincidences that the logbooks do not show as planned).
     shared_outages : str, dict or None, optional
         Shared outages: hours- to days-long outages that several detectors suffer together for a
         common environmental cause (e.g. high microseism from ocean storms keeping both LIGO sites
@@ -225,7 +235,10 @@ class NetworkGenerator:
         dropped). The presets were fitted jointly with the templates (exact likelihood), so a
         detector that uses the preset's own template (e.g. "o4b_H1" with "o4b") takes its
         template parameters from the same posterior sample as the conditions; other detectors
-        draw from their template's posterior as usual. Or
+        draw from their template's posterior as usual, and, if the preset was fitted with work-hours
+        clocks, their work-hours parameters too (unless work_hours gives them). A preset fitted with
+        the shared outages in the data cannot be combined with shared_outages (they would be
+        counted twice); one fitted with them censored warns without shared_outages. Or
         condition name -> {"detectors": [...], "scale_good_days", "scale_bad_days", "shape",
         "up_factor_bad", "down_factor_bad"}: slow GOOD/BAD processes, each covering the listed
         detectors (e.g. one for the whole network and one per detector). GOOD and BAD stretches
@@ -389,8 +402,9 @@ class NetworkGenerator:
             self.work_hours[name] = spec
             self.work_grids[name] = LocalTimeGrid(self.start_gps, self.dt_seconds, self.nmax, tz)
         self.condition_samples = None
-        # Detectors whose template parameters come from the condition preset's joint samples
+        # Detectors whose template (and work-hours) parameters come from the condition preset's joint samples
         self.joint_template_detectors = []
+        self.preset_work_hours = []
         if isinstance(conditions, str):
             preset = load_condition_preset(conditions)
             self.condition_samples = preset["samples"]
@@ -399,6 +413,23 @@ class NetworkGenerator:
                 if self.template_names.get(name) == t
                 and any(c.startswith(f"{name}:") for c in self.condition_samples.columns)
             ]
+            config = preset["fit_config"]
+            if config["shared_outages_in_data"] and self.shared_outages is not None:
+                raise ValueError(f"The condition preset {conditions} was fitted with the shared outages in the data; "
+                                 "use it without shared_outages")
+            if not config["shared_outages_in_data"] and self.shared_outages is None:
+                warnings.warn(f"The condition preset {conditions} was fitted with the shared outages censored; "
+                              "without shared_outages the realizations lack them")
+            # Work-hours clocks of the preset's own sample, for the detectors on its templates
+            self.preset_work_hours = [
+                name for name in self.joint_template_detectors
+                if all(f"wh_{name}:{k}" in self.condition_samples.columns for k in WORK_HOURS_KEYS)
+            ]
+            for name in self.preset_work_hours:
+                if name not in self.work_hours:
+                    self.work_hours[name] = {}
+                    self.work_grids[name] = LocalTimeGrid(self.start_gps, self.dt_seconds, self.nmax,
+                                                          DETECTOR_TIMEZONES[name])
             conditions = {
                 name: {"detectors": [d for d in members if d in self.detectors]}
                 for name, members in preset["conditions"].items()
@@ -439,9 +470,15 @@ class NetworkGenerator:
             Detector name -> {key: value} overriding the work-hours parameters (sets the
             simulator's clocks for the next simulation).
         """
+        row = None
+        if self.condition_samples is not None and self.conditions:
+            row = self.condition_samples.iloc[rng.integers(len(self.condition_samples))]
         clocks = {}
         for name, spec in self.work_hours.items():
-            w = {**spec, **(work_hours or {}).get(name, {})}
+            w = dict(spec)
+            if row is not None and name in self.preset_work_hours:
+                w = {**{k: float(row[f"wh_{name}:{k}"]) for k in WORK_HOURS_KEYS}, **w}
+            w.update((work_hours or {}).get(name, {}))
             missing = [k for k in WORK_HOURS_KEYS if k not in w]
             if missing:
                 raise ValueError(f"work_hours of {name} have no value for {missing}")
@@ -452,9 +489,6 @@ class NetworkGenerator:
             }
         self.network.clocks = clocks
         values = {}
-        row = None
-        if self.condition_samples is not None and self.conditions:
-            row = self.condition_samples.iloc[rng.integers(len(self.condition_samples))]
         for name, t in self.templates.items():
             if row is not None and name in self.joint_template_detectors:
                 # Joint preset: the template parameters of the same posterior sample as the conditions

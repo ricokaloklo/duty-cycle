@@ -346,6 +346,23 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         km, kp = np.broadcast_arrays(km, np.clip(kp, 0, len(edges) - 2))
         return np.where(inside, dens[km, kp], 0.0) / (t_r - t_p)
 
+    def loss_time_cdf(self, seconds_after_origin, mag, distance_km):
+        """CDF of the loss time after the origin, given that the event causes a loss (the
+        integral of loss_time_density; arguments broadcast together)."""
+        t_p, t_r = self.arrival_times_s(distance_km)
+        phi = (np.asarray(seconds_after_origin, dtype=float) - t_p) / (t_r - t_p)
+        mb = np.asarray(self.timing["magnitude_bins"], dtype=float)
+        edges = np.asarray(self.timing["phase_bins"], dtype=float)
+        w = np.asarray(self.timing["counts"], dtype=float)
+        w = w / w.sum(axis=1, keepdims=True)
+        cum = np.concatenate([np.zeros((len(w), 1)), np.cumsum(w, axis=1)], axis=1)
+        km = np.clip(np.searchsorted(mb, mag, side="right") - 1, 0, len(mb) - 2)
+        kp = np.clip(np.searchsorted(edges, phi, side="right") - 1, 0, len(edges) - 2)
+        km, kp = np.broadcast_arrays(km, kp)
+        frac = np.clip((phi - edges[kp]) / np.diff(edges)[kp], 0, 1)
+        val = cum[km, kp] + frac * w[km, kp]
+        return np.where(phi <= edges[0], 0.0, np.where(phi >= edges[-1], 1.0, val))
+
     def event_effects(self, components_coords):
         from scipy.special import ndtr
         event = self.sample_event()

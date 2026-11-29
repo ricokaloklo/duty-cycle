@@ -20,12 +20,17 @@ the template fits:
   > 0.5, from 2 min before the P arrival to an hour after the surface waves) are left out of the
   DOWN segments, since the simulator draws them from their own observed lengths;
 - earthquakes are a competing risk of lock loss (hazard from the run's USGS M>=5 catalog and the
-  MagnitudeDependentTeleseismicActivity response and timing);
+  MagnitudeDependentTeleseismicActivity response and timing). As in the simulator, an event hits a
+  detector at most once (probability p, at a time drawn from the loss-time density f), so for a lock
+  that started at s the hazard at t is sum_e p f(t) / (1 - p [F(t) - F(s)])
+  (earthquake_hazard_form="generator", the default); "sum" is the approximation sum_e p f(t);
 - the shared outages of the LIGO sites stay in the data (the presets are used without the
   shared-outage replay); shared_outages_in_data=False censors them instead, for use with
   NetworkGenerator(shared_outages=run).
 
-Sampler settings of the shipped presets: dynesty, nlive 1000, rwalk with naccept 30, seed 1.
+Sampler settings of the shipped presets: dynesty, nlive 1000, rwalk with naccept 30, seed 1. A fit
+records its settings (fit_config) in the result's meta_data; export_preset writes them to the preset's
+index entry, and NetworkGenerator checks the shared-outage setting against them.
 """
 import argparse
 import json
@@ -124,8 +129,20 @@ def _catalog(run, det):
     return _to_gps(cat.time), mag, dist, p
 
 
-def earthquake_hazard(run, det):
-    """Hazard [1/s] of earthquake-induced lock loss of det as a function of GPS time, or None."""
+EARTHQUAKE_HAZARD_FORMS = ("generator", "sum")
+
+
+def earthquake_hazard(run, det, form="generator"):
+    """
+    Hazard [1/s] of earthquake-induced lock loss of det, or None (no earthquake response).
+
+    Returns hazard(t, s): at GPS times t, for locks that started at GPS times s. form "generator"
+    is the hazard of the simulator's process (each event hits at most once: probability p, time
+    from the loss-time density f), sum_e p f(t) / (1 - p [F(t) - F(s)]); "sum" ignores s:
+    sum_e p f(t).
+    """
+    if form not in EARTHQUAKE_HAZARD_FORMS:
+        raise ValueError(f"form must be one of {EARTHQUAKE_HAZARD_FORMS}")
     eq = MagnitudeDependentTeleseismicActivity(nmax=1)
     if det not in eq.response:
         return None
@@ -133,9 +150,21 @@ def earthquake_hazard(run, det):
     keep = p > 1e-4
     t0, mag, dist, p = t0[keep], mag[keep], dist[keep], p[keep]
 
-    def hazard(t):
-        t = np.atleast_1d(np.asarray(t, dtype=float))[:, None]
-        return (p * eq.loss_time_density(t - t0, mag, dist)).sum(axis=1)
+    def hazard(t, s=None, chunk=500):
+        t = np.atleast_1d(np.asarray(t, dtype=float))
+        if form == "generator":
+            if s is None:
+                raise ValueError("The generator form needs the lock start times s")
+            s = np.broadcast_to(np.asarray(s, dtype=float), t.shape)
+        out = np.zeros(len(t))
+        for k in range(0, len(t), chunk):
+            tk = t[k:k + chunk, None]
+            f = p * eq.loss_time_density(tk - t0, mag, dist)
+            if form == "generator":
+                hit = p * (eq.loss_time_cdf(tk - t0, mag, dist) - eq.loss_time_cdf(s[k:k + chunk, None] - t0, mag, dist))
+                f = f / np.maximum(1.0 - hit, 1e-12)
+            out[k:k + chunk] = f.sum(axis=1)
+        return out
     return hazard
 
 
@@ -158,27 +187,36 @@ def earthquake_outage_times(run, det):
     return np.array([a[i] for i in np.flatnonzero(keep) if np.any((a[i] >= lo) & (a[i] <= hi))])
 
 
-def forced_loss_rate(run, det, shared_outages_in_data=True):
+def forced_loss_rate(run, det, shared_outages_in_data=True, span=None):
     """Forced lock losses per hour, as in the simulator's normalisation of the condition factors:
-    expected earthquake losses, plus the shared outages when they are replayed."""
-    rs, re_ = OBSERVING_RUN_SPANS[run]
-    n = _catalog(run, det)[3].sum()
+    expected earthquake losses, plus the shared outages when they are replayed (over span, GPS
+    [start, end), by default the whole run)."""
+    rs, re_ = span or OBSERVING_RUN_SPANS[run]
+    t0, _, _, p = _catalog(run, det)
+    n = p[(t0 >= rs) & (t0 < re_)].sum()
     if not shared_outages_in_data and SHARED_OUTAGES_FILE.exists():
-        n += len(json.load(open(SHARED_OUTAGES_FILE))["outages"].get(run, {}).get(det, []))
+        t = np.array([a for a, _ in json.load(open(SHARED_OUTAGES_FILE))["outages"].get(run, {}).get(det, [])])
+        n += int(np.sum((t >= rs) & (t < re_))) if len(t) else 0
     return n / ((re_ - rs) / 3600)
 
 
-def run_detector(run, det, template_row=None, shared_outages_in_data=True, starts=None, ends=None):
+def run_detector(run, det, template_row=None, shared_outages_in_data=True, starts=None, ends=None,
+                 earthquake_hazard_form="generator", span=None):
     """
     The condition_likelihood.Detector of det in run: its segments with the fits' censoring, the
     earthquake hazard and forced-loss rate, and a local-time grid for work-hours clocks.
     template_row: template parameters (default: the first sample of the run's template posterior;
     a joint fit replaces them at every call). starts, ends: UP segments [GPS s] to use instead of
-    the real timeline (e.g. a simulation).
+    the real timeline (e.g. a simulation). earthquake_hazard_form: see earthquake_hazard. span: GPS
+    [start, end) to fit instead of the whole run (e.g. a training period); segments are cut at its
+    ends (the first segment is dropped and the last censored, as at the ends of a run).
     """
-    rs, re_ = OBSERVING_RUN_SPANS[run]
+    rs, re_ = span or OBSERVING_RUN_SPANS[run]
     if starts is None:
         starts, ends, _, _ = load_timeline(run, det, min_gap=LOCK_LOSS_MIN_GAP_S)
+    starts, ends = np.asarray(starts, float), np.asarray(ends, float)
+    inside = (ends > rs) & (starts < re_)
+    starts, ends = np.maximum(starts[inside], rs), np.minimum(ends[inside], re_)
     if template_row is None:
         template_row = load_template(f"{run}_{det}")["posterior"].iloc[0]
     w_up = _stack(interruption_windows(run, det), None if shared_outages_in_data else shared_outage_windows(run, det))
@@ -186,13 +224,13 @@ def run_detector(run, det, template_row=None, shared_outages_in_data=True, start
     w_down = _stack(w_up, np.stack([t - 1.0, t + 1.0], axis=1) if len(t) else None)
     up = segments_with_times(starts, ends, rs, re_, w_up)
     down = segments_with_times(starts, ends, rs, re_, w_down)
-    eq = earthquake_hazard(run, det)
+    eq = earthquake_hazard(run, det, earthquake_hazard_form)
     complete = up["up"] & ~up["censored"]
     hz = np.zeros(up["up"].sum())
     if eq is not None:
-        hz[complete[up["up"]]] = eq(up["end"][complete]) * 3600
-    d = Detector(det, up, down, template_row, external_rate_per_h=forced_loss_rate(run, det, shared_outages_in_data),
-                 hazard_per_h=hz)
+        hz[complete[up["up"]]] = eq(up["end"][complete], up["t0"][complete]) * 3600
+    d = Detector(det, up, down, template_row, hazard_per_h=hz,
+                 external_rate_per_h=forced_loss_rate(run, det, shared_outages_in_data, (rs, re_)))
     d.set_work_grid(rs, re_, DETECTOR_TIMEZONES[det])
     return d
 
@@ -209,9 +247,12 @@ def best_template_row(detector, run):
     return best
 
 
-def run_detectors(run, detectors=None, shared_outages_in_data=True, fixed_templates=False):
+def run_detectors(run, detectors=None, shared_outages_in_data=True, fixed_templates=False,
+                  earthquake_hazard_form="generator", span=None):
     """Detectors of run (default RUN_DETECTORS[run]); fixed_templates: set each to its best template sample."""
-    out = [run_detector(run, d, shared_outages_in_data=shared_outages_in_data) for d in (detectors or RUN_DETECTORS[run])]
+    out = [run_detector(run, d, shared_outages_in_data=shared_outages_in_data, earthquake_hazard_form=earthquake_hazard_form,
+                        span=span)
+           for d in (detectors or RUN_DETECTORS[run])]
     if fixed_templates:
         for d in out:
             best_template_row(d, run)
@@ -260,10 +301,13 @@ def condition_priors(like):
     return out
 
 
-def make_likelihood(run, detectors=None, joint=True, work_hours=False, shared_outages_in_data=True):
-    """(ConditionLikelihood, bilby PriorDict) of a run: joint frees the templates (with the template
-    fits' priors), otherwise each detector keeps its best template sample."""
-    dets = run_detectors(run, detectors, shared_outages_in_data, fixed_templates=not joint)
+def make_likelihood(run, detectors=None, joint=True, work_hours=False, shared_outages_in_data=True,
+                    earthquake_hazard_form="generator", span=None):
+    """(ConditionLikelihood, bilby PriorDict) of a run (or of span, GPS [start, end), within it): joint
+    frees the templates (with the template fits' priors), otherwise each detector keeps its best
+    template sample."""
+    dets = run_detectors(run, detectors, shared_outages_in_data, fixed_templates=not joint,
+                         earthquake_hazard_form=earthquake_hazard_form, span=span)
     tp = {d.name: detector_template_priors(run, d.name) for d in dets} if joint else {}
     like = ConditionLikelihood(dets, template_names={d: [n.split(":", 1)[1] for n in p] for d, p in tp.items()}
                                if joint else None, work_hours=work_hours)
@@ -286,24 +330,58 @@ def bilby_likelihood(like):
     return _ConditionLikelihood()
 
 
+def fit_config(run, detectors=None, joint=True, work_hours=False, shared_outages_in_data=True,
+               earthquake_hazard_form="generator", span=None, **sampler):
+    """The settings of a fit, as stored with its result (meta_data["fit_config"]) and its preset."""
+    rs, re_ = span or OBSERVING_RUN_SPANS[run]
+    return {"run": run, "detectors": list(detectors or RUN_DETECTORS[run]), "span_gps": [float(rs), float(re_)],
+            "joint_templates": bool(joint), "work_hours": bool(work_hours),
+            "shared_outages_in_data": bool(shared_outages_in_data), "earthquake_hazard_form": earthquake_hazard_form,
+            "scheduled_exits_file": EXITS_FILE.name, "sampler": dict(sampler)}
+
+
 def fit_run(run, outdir="cond_fits", label=None, detectors=None, joint=True, work_hours=False,
-            shared_outages_in_data=True, nlive=1000, npool=1, **sampler_kwargs):
-    """Nested sampling (dynesty, as for the shipped presets) of a run's conditions; returns the bilby Result."""
+            shared_outages_in_data=True, earthquake_hazard_form="generator", span=None, nlive=1000, npool=1,
+            **sampler_kwargs):
+    """Nested sampling (dynesty, as for the shipped presets) of a run's conditions; returns the bilby
+    Result, with the fit's settings in result.meta_data["fit_config"]."""
     import bilby
-    like, priors = make_likelihood(run, detectors, joint, work_hours, shared_outages_in_data)
+    like, priors = make_likelihood(run, detectors, joint, work_hours, shared_outages_in_data, earthquake_hazard_form, span)
     if label is None:
         label = f"{'joint' if joint else 'fixed'}_{'' if shared_outages_in_data else 'replay_'}{'work_' if work_hours else ''}{run}"
     kw = dict(sampler="dynesty", nlive=nlive, sample="rwalk", naccept=30, npool=npool, outdir=outdir, label=label,
               plot=False, seed=1, check_point_plot=False, resume=False)
     kw.update(sampler_kwargs)
-    return bilby.run_sampler(likelihood=bilby_likelihood(like), priors=priors, **kw)
+    config = fit_config(run, detectors, joint, work_hours, shared_outages_in_data, earthquake_hazard_form, span,
+                        **{k: v for k, v in kw.items() if k in ("sampler", "nlive", "sample", "naccept", "seed")})
+    return bilby.run_sampler(likelihood=bilby_likelihood(like), priors=priors, meta_data={"fit_config": config}, **kw)
 
 
-def condition_preset(posterior, run, nsample=2000, seed=0):
+def _notes(run, config):
+    if config is None:
+        return ("Posterior samples of an exact-likelihood fit of the conditions of " + run + " (fit settings not "
+                "recorded). GOOD/BAD stretches are exponential (shape 1). Scales in days.")
+    parts = ["Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested "
+             "sampling) of a network condition and one condition per detector"]
+    if config["joint_templates"]:
+        parts.append(f", jointly with the detectors' {run} templates (columns <detector>:<parameter>, used when a "
+                     "detector runs on that template)")
+    parts.append(". GOOD/BAD stretches are exponential (shape 1). ")
+    if config["work_hours"]:
+        parts.append("With work-hours clocks (columns wh_<detector>:<key>, used with the same sample's templates). ")
+    parts.append("Fitted with the shared outages in the data, so use without shared_outages. " if config["shared_outages_in_data"]
+                 else "Fitted with the shared outages censored, so use with shared_outages=<run>. ")
+    parts.append(f"Earthquake hazard: {config['earthquake_hazard_form']} form. Scales in days.")
+    return "".join(parts)
+
+
+def condition_preset(posterior, run, nsample=2000, seed=0, fit_config=None):
     """
     A condition preset (samples, index entry) from the posterior of a joint fit, in the format of
-    data/conditions: the condition parameters (exponential stretches: shape 1, scale = mean) and
-    each detector's template parameters of the same sample.
+    data/conditions: the condition parameters (exponential stretches: shape 1, scale = mean),
+    each detector's template parameters and work-hours parameters (wh_<detector>:<key>, if fitted)
+    of the same sample. fit_config (fit_run's result.meta_data["fit_config"]) goes into the index
+    entry and the notes.
     """
     rng = np.random.default_rng(seed)
     conds = sorted({c.split(":")[0] for c in posterior.columns if c.startswith(("net:", "c_"))},
@@ -318,27 +396,25 @@ def condition_preset(posterior, run, nsample=2000, seed=0):
         out[f"{c}:up_factor_bad"] = p[f"{c}:up_factor_bad"]
         out[f"{c}:down_factor_bad"] = p[f"{c}:down_factor_bad"]
     for d in dets:
-        for col in [c for c in posterior.columns if c.startswith(f"{d}:")]:
+        for col in [c for c in posterior.columns if c.startswith((f"{d}:", f"wh_{d}:"))]:
             out[col] = p[col]
     meta = {
         "file": f"{run}.csv",
         "conditions": {c: (dets if c == "net" else [c[2:]]) for c in conds},
         "templates": {d: f"{run}_{d}" for d in dets},
         "runs": [run],
-        "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, "
-                 "nested sampling) of a network condition and one condition per detector, jointly with the "
-                 f"detectors' {run} templates (columns <detector>:<parameter>, used when a detector runs on "
-                 "that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages "
-                 "in the data, so use without shared_outages. Scales in days.",
+        "notes": _notes(run, fit_config),
     }
+    if fit_config is not None:
+        meta["fit_config"] = dict(fit_config)
     return pd.DataFrame(out), meta
 
 
-def export_preset(posterior, run, directory, nsample=2000, seed=0):
+def export_preset(posterior, run, directory, nsample=2000, seed=0, fit_config=None):
     """Write a preset (condition_preset) to directory/<run>.csv and add it to directory/index.json."""
     directory = pathlib.Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    df, meta = condition_preset(posterior, run, nsample, seed)
+    df, meta = condition_preset(posterior, run, nsample, seed, fit_config)
     df.to_csv(directory / meta["file"], index=False, float_format="%.6g")
     index_path = directory / "index.json"
     index = json.load(open(index_path)) if index_path.exists() else {}
@@ -355,15 +431,20 @@ def main(argv=None):
     ap.add_argument("--work-hours", action="store_true", help="also fit work-hours clocks")
     ap.add_argument("--replay-shared", action="store_true",
                     help="censor the shared outages (for NetworkGenerator(shared_outages=run))")
+    ap.add_argument("--earthquake-hazard", choices=EARTHQUAKE_HAZARD_FORMS, default="generator",
+                    help="form of the earthquake competing hazard (see earthquake_hazard)")
+    ap.add_argument("--span", nargs=2, type=float, metavar=("START", "END"),
+                    help="fit only GPS [START, END) of the run (e.g. a training period)")
     ap.add_argument("--nlive", type=int, default=1000)
     ap.add_argument("--npool", type=int, default=1)
     ap.add_argument("--export", metavar="DIR", help="write the preset of the result to DIR")
     a = ap.parse_args(argv)
     result = fit_run(a.run, a.outdir, joint=not a.fixed_templates, work_hours=a.work_hours,
-                     shared_outages_in_data=not a.replay_shared, nlive=a.nlive, npool=a.npool)
+                     shared_outages_in_data=not a.replay_shared, earthquake_hazard_form=a.earthquake_hazard, span=a.span,
+                     nlive=a.nlive, npool=a.npool)
     print(f"{a.run}: ln Z = {result.log_evidence:.2f} +- {result.log_evidence_err:.2f}, {len(result.posterior)} samples")
     if a.export:
-        print("wrote", export_preset(result.posterior, a.run, a.export))
+        print("wrote", export_preset(result.posterior, a.run, a.export, fit_config=result.meta_data.get("fit_config")))
 
 
 if __name__ == "__main__":
