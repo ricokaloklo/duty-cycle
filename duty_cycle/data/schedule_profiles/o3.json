@@ -5,7 +5,7 @@
   "L1",
   "V1"
  ],
- "notes": "Scheduled exits of O3A+O3B (scheduled_exits.py): lock ends within 30 s of the half hour UTC outside maintenance windows and planned breaks; exits within 5 min form one event.",
+ "notes": "Scheduled exits of O3A+O3B (scheduled_exits.py): lock ends within 30 s of the half hour UTC, lock ends within 10 min of another detector's, and lock ends in known weekly slots (Virgo, Tuesday 16:00 Rome in O4b) or commissioning periods (Virgo, October 2024), outside maintenance windows and planned breaks; exits within 5 min form one event.",
  "alignment": {
   "H1": {
    "L1": 0.9935913574252294,

@@ -1,11 +1,11 @@
 {
- "rate_per_week": 8.096871771681371,
+ "rate_per_week": 9.089884347453614,
  "detectors": [
   "H1",
   "L1",
   "V1"
  ],
- "notes": "Scheduled exits of O4B (scheduled_exits.py): lock ends within 30 s of the half hour UTC outside maintenance windows and planned breaks; exits within 5 min form one event.",
+ "notes": "Scheduled exits of O4B (scheduled_exits.py): lock ends within 30 s of the half hour UTC, lock ends within 10 min of another detector's, and lock ends in known weekly slots (Virgo, Tuesday 16:00 Rome in O4b) or commissioning periods (Virgo, October 2024), outside maintenance windows and planned breaks; exits within 5 min form one event.",
  "alignment": {
   "H1": {
    "L1": 1.2497758673983344,
@@ -16,8 +16,8 @@
    "V1": 0.9308531755190972
   },
   "V1": {
-   "H1": 1.9517299151344152,
-   "L1": 1.976783295370691
+   "H1": 1.3145242404797262,
+   "L1": 2.1220769559785184
   }
  },
  "events": [
@@ -157,6 +157,14 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 1,
+   "time_s": 50513,
+   "durations_s": {
+    "V1": 16666.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 2,
    "time_s": 55803,
    "durations_s": {
@@ -189,6 +197,14 @@
    "time_s": 66612,
    "durations_s": {
     "V1": 2796.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 50675,
+   "durations_s": {
+    "V1": 20260.0
    },
    "weight": 1.5990958008200462
   },
@@ -235,6 +251,14 @@
    "time_s": 72017,
    "durations_s": {
     "H1": 22702.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 50458,
+   "durations_s": {
+    "V1": 16253.0
    },
    "weight": 1.5990958008200462
   },
@@ -321,6 +345,14 @@
    "time_s": 566,
    "durations_s": {
     "H1": 35271.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 50642,
+   "durations_s": {
+    "V1": 17855.0
    },
    "weight": 1.5990958008200462
   },
@@ -480,6 +512,14 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 1,
+   "time_s": 50609,
+   "durations_s": {
+    "V1": 24816.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 2,
    "time_s": 35978,
    "durations_s": {
@@ -509,6 +549,14 @@
    "time_s": 66602,
    "durations_s": {
     "L1": 1819.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 50513,
+   "durations_s": {
+    "V1": 23880.0
    },
    "weight": 1.5990958008200462
   },
@@ -546,6 +594,14 @@
     "H1": 20069.0,
     "L1": 11009.0,
     "V1": 12185.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 50431,
+   "durations_s": {
+    "V1": 22971.0
    },
    "weight": 1.5990958008200462
   },
@@ -872,6 +928,14 @@
   },
   {
    "weekday": 1,
+   "time_s": 51085,
+   "durations_s": {
+    "V1": 18090.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
    "time_s": 86392,
    "durations_s": {
     "H1": 24385.0
@@ -901,6 +965,14 @@
    "time_s": 5417,
    "durations_s": {
     "H1": 8191.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 50636,
+   "durations_s": {
+    "V1": 24619.0
    },
    "weight": 1.5990958008200462
   },
@@ -985,6 +1057,14 @@
    "durations_s": {
     "V1": 9552.0,
     "H1": 10767.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 50492,
+   "durations_s": {
+    "V1": 17039.0
    },
    "weight": 1.5990958008200462
   },
@@ -1100,6 +1180,14 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 1,
+   "time_s": 50530,
+   "durations_s": {
+    "V1": 15700.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 2,
    "time_s": 73783,
    "durations_s": {
@@ -1167,6 +1255,14 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 1,
+   "time_s": 50581,
+   "durations_s": {
+    "V1": 11857.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 3,
    "time_s": 55905,
    "durations_s": {
@@ -1226,10 +1322,26 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 0,
+   "time_s": 25040,
+   "durations_s": {
+    "V1": 101993.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 2,
    "time_s": 34217,
    "durations_s": {
     "V1": 5069.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 3,
+   "time_s": 30193,
+   "durations_s": {
+    "V1": 48652.0
    },
    "weight": 1.5990958008200462
   },
@@ -1246,6 +1358,14 @@
    "time_s": 14428,
    "durations_s": {
     "H1": 6299.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 4,
+   "time_s": 24772,
+   "durations_s": {
+    "V1": 12072.0
    },
    "weight": 1.5990958008200462
   },
@@ -1283,6 +1403,46 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 0,
+   "time_s": 23940,
+   "durations_s": {
+    "V1": 51045.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 2,
+   "time_s": 25511,
+   "durations_s": {
+    "V1": 36902.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 3,
+   "time_s": 19917,
+   "durations_s": {
+    "V1": 51762.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 4,
+   "time_s": 28760,
+   "durations_s": {
+    "V1": 48541.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 0,
+   "time_s": 28629,
+   "durations_s": {
+    "V1": 48249.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 2,
    "time_s": 52711,
    "durations_s": {
@@ -1305,6 +1465,14 @@
    "durations_s": {
     "H1": 6096.0,
     "L1": 2625.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 3,
+   "time_s": 30191,
+   "durations_s": {
+    "V1": 35648.0
    },
    "weight": 1.5990958008200462
   },
@@ -1479,6 +1647,14 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 1,
+   "time_s": 54692,
+   "durations_s": {
+    "V1": 9424.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 3,
    "time_s": 39623,
    "durations_s": {
@@ -1508,6 +1684,14 @@
    "time_s": 57614,
    "durations_s": {
     "V1": 8872.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 54832,
+   "durations_s": {
+    "V1": 16473.0
    },
    "weight": 1.5990958008200462
   },
@@ -1563,6 +1747,14 @@
    "weight": 1.5990958008200462
   },
   {
+   "weekday": 1,
+   "time_s": 54112,
+   "durations_s": {
+    "V1": 16835.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
    "weekday": 3,
    "time_s": 59398,
    "durations_s": {
@@ -1608,6 +1800,14 @@
    "time_s": 46800,
    "durations_s": {
     "H1": 49509.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 54190,
+   "durations_s": {
+    "V1": 6723.0
    },
    "weight": 1.5990958008200462
   },
@@ -1658,6 +1858,14 @@
    "time_s": 70776,
    "durations_s": {
     "L1": 1702.0
+   },
+   "weight": 1.5990958008200462
+  },
+  {
+   "weekday": 1,
+   "time_s": 54468,
+   "durations_s": {
+    "V1": 17872.0
    },
    "weight": 1.5990958008200462
   },
