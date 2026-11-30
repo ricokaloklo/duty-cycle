@@ -3,7 +3,15 @@ import pytest
 
 import duty_cycle.generate as generate
 from duty_cycle import _DOWN, _UP
-from duty_cycle.schedule import ScheduleProfile, find_scheduled_exits, load_scheduled_exits
+from duty_cycle.schedule import (
+    ExitShape,
+    ScheduleProfile,
+    add_triggered_exits,
+    find_scheduled_exits,
+    load_scheduled_exits,
+    load_triggered_exits,
+    stochastic_outages,
+)
 from duty_cycle.simulate_external import normalize_condition_factors
 from duty_cycle.utils import datetime_to_gps
 from tests.test_generate import fake_templates  # noqa: F401 (fixture)
@@ -25,35 +33,84 @@ def test_find_scheduled_exits():
     np.testing.assert_allclose(out, [[ends[0], ends[0] + 1800.0]])
 
 
-def test_profile_rate_and_mapping():
+def ln_model(length_s, sigma=1e-6):
+    return {"weights": [1.0], "mu": [float(np.log(length_s))], "sigma": [sigma]}
+
+
+def quiet_background(**kw):
+    return {"rate_per_week": 0.0, "weekday_p": [1 / 7] * 7, "hour_utc_p": [1 / 24] * 24, "half_hour_p": 0.0,
+            "sets": {"H1": 1.0}, **kw}
+
+
+def test_profile_slot_and_mapping():
     start = gps(2024, 1, 1)  # a Monday
-    weeks = 20
-    exits = {"H1": np.array([[start + w * 604800 + 2 * 86400 + 55800, start + w * 604800 + 2 * 86400 + 55800 + 7200]
-                             for w in range(weeks)]),
-             "L1": np.array([[start + w * 604800 + 2 * 86400 + 55860, start + w * 604800 + 2 * 86400 + 55860 + 3600]
-                             for w in range(weeks)])}
-    prof = ScheduleProfile.from_exits([(exits, (start, start + weeks * 604800))])
-    assert len(prof.events) == weeks  # H1 and L1 one minute apart: one event each week
-    assert prof.rate_per_week == pytest.approx(1.0)
+    slot = {"timezone": "UTC", "weekday": 2, "time_s": 55800.0, "sd_s": 0.0, "p_week": 0.5,
+            "sets": {"": 0.5, "H1": 0.25, "H1+L1": 0.25}, "lengths_ln_s": ln_model(7200.0)}
+    prof = ScheduleProfile(["H1", "L1"], quiet_background(), [slot], {"lengths_ln_s": {"H1": ln_model(60.0)}})
+    assert prof.rate_per_week == pytest.approx(0.5)
     rng = np.random.default_rng(1)
     counts = []
-    for _ in range(200):
+    for _ in range(300):
         breaks = prof.draw({"E1": "H1", "E2": None}, start, 70, rng)
         counts.append(len(breaks))
         for b in breaks:
             assert set(b["detectors"]) == {"E1"}
             a, e = b["detectors"]["E1"]
-            assert e - a == pytest.approx(7200)
+            assert e - a == pytest.approx(7200, rel=1e-3)
             when = dtm.datetime(1980, 1, 6, tzinfo=UTC) + dtm.timedelta(seconds=a - 18)
             assert (when.weekday(), when.hour, when.minute) == (2, 15, 30)
-    assert np.mean(counts) == pytest.approx(10, rel=0.1)
+    assert np.mean(counts) == pytest.approx(5, rel=0.1)
+
+
+def test_profile_slot_follows_local_time():
+    # 10:00 in Los Angeles is 18:00 UTC in winter and 17:00 UTC in summer
+    slot = {"timezone": "America/Los_Angeles", "weekday": 5, "time_s": 36000.0, "sd_s": 0.0, "p_week": 1.0,
+            "sets": {"H1": 1.0}, "lengths_ln_s": ln_model(600.0)}
+    prof = ScheduleProfile(["H1"], quiet_background(), [slot], {"lengths_ln_s": {"H1": ln_model(60.0)}})
+    hours = set()
+    for b in prof.draw({"H1": "H1"}, gps(2024, 1, 1), 366, np.random.default_rng(0)):
+        a, _ = b["detectors"]["H1"]
+        when = dtm.datetime(1980, 1, 6, tzinfo=UTC) + dtm.timedelta(seconds=a - 18)
+        assert when.weekday() == 5
+        hours.add(when.hour)
+    assert hours == {17, 18}
+
+
+def test_profile_background_sets_times_and_offsets():
+    start = gps(2024, 1, 1)
+    bg = {"rate_per_week": 2.0, "weekday_p": [0, 0, 0, 0, 1, 0, 0], "hour_utc_p": [0] * 18 + [1] + [0] * 5,
+          "half_hour_p": 0.0, "sets": {"H1+L1": 1.0}}
+    shape = {"lengths_ln_s": {"H1": ln_model(3600.0), "L1": ln_model(1800.0)}, "offset_mean_s": 60.0}
+    prof = ScheduleProfile(["H1", "L1"], bg, [], shape)
+    breaks = prof.draw({"E1": "H1", "E2": "L1"}, start, 700, np.random.default_rng(2))
+    assert len(breaks) / 2 == pytest.approx(200, rel=0.15)   # 100 weeks at 2 per week, two exits each
+    starts = sorted((b["detectors"][n][0], n, b["detectors"][n][1] - b["detectors"][n][0])
+                    for b in breaks for n in b["detectors"])
+    for a, n, length in starts:
+        when = dtm.datetime(1980, 1, 6, tzinfo=UTC) + dtm.timedelta(seconds=a - 18)
+        assert when.weekday() == 4 and when.hour in (18, 19)   # the later exit can pass 19:00
+        assert length == pytest.approx({"E1": 3600.0, "E2": 1800.0}[n], rel=1e-3)
+    gaps = [b[0] - a[0] for a, b in zip(starts[::2], starts[1::2])]
+    assert np.mean(gaps) == pytest.approx(60.0, rel=0.25)
+
+
+def test_exit_shape_lengths_and_correlation():
+    from duty_cycle.schedule import ExitShape
+    mix = {"weights": [0.3, 0.7], "mu": [np.log(1800.0), np.log(4 * 3600.0)], "sigma": [0.1, 0.3]}
+    shape = ExitShape({"H1": mix, "L1": mix}, length_correlation=0.8)
+    rng = np.random.default_rng(4)
+    draws = [shape.draw({"H1": "H1", "L1": "L1"}, rng) for _ in range(4000)]
+    x = np.array([[d["H1"][1], d["L1"][1]] for d in draws])
+    assert np.mean(x[:, 0] < 3600) == pytest.approx(0.3, abs=0.03)
+    from scipy import stats
+    assert stats.spearmanr(x[:, 0], x[:, 1])[0] > 0.6
 
 
 def test_generator_scheduled_exits_profile(fake_templates):  # noqa: F811
     start = gps(2024, 1, 1)
-    exits = {"H1": np.array([[start + w * 604800 + 86400 * 5 + 64800, start + w * 604800 + 86400 * 5 + 64800 + 4 * 3600]
-                             for w in range(10)])}
-    prof = ScheduleProfile.from_exits([(exits, (start, start + 10 * 604800))])
+    bg = {"rate_per_week": 1.0, "weekday_p": [0, 0, 0, 0, 0, 1, 0], "hour_utc_p": [0] * 18 + [1] + [0] * 5,
+          "half_hour_p": 0.0, "sets": {"H1": 1.0}}
+    prof = ScheduleProfile(["H1"], bg, [], {"lengths_ln_s": {"H1": ln_model(4 * 3600.0)}})
     gen = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=start, duration_days=28,
                                     dt_seconds=60, scheduled_exits={"profile": prof}, common_cause={})
     a = gen.sample(seed=1)
@@ -86,20 +143,58 @@ def test_condition_factors_keep_dead_time():
     assert duty == pytest.approx(mean_up / (mean_up + mean_down), rel=1e-8)
 
 
-def test_align_moves_single_exits_to_others_downtime():
-    start = gps(2024, 1, 1)  # a Monday
-    prof = ScheduleProfile([{"weekday": 2, "time_s": 55800, "durations_s": {"H1": 3600.0}, "weight": 1.0}], 1.0,
-                           ["H1", "L1"], alignment={"H1": {"L1": 4.0}})
-    nmax = 20 * 7 * 1440
-    down_l1 = np.zeros(nmax, bool)
-    down_l1[(7 * 1440) * 3:(7 * 1440) * 6] = True  # L1 down in weeks 3-5
-    rng = np.random.default_rng(0)
-    brk = prof.draw({"H1": "H1"}, start, 140, rng)[0]
-    weeks = []
-    for _ in range(2000):
-        (a, _), = prof.align([brk], {"H1": np.zeros(nmax, bool), "L1": down_l1}, {"H1": "H1", "L1": "L1"},
-                             start, 60.0, rng)[0]["detectors"].values()
-        weeks.append(int((a - start) // (7 * 86400)))
-    frac = np.mean(np.isin(weeks, [3, 4, 5]))
-    # 3 of 20 weeks with odds 4: 12 / (12 + 17) = 0.41, against 0.15 without alignment
-    assert abs(frac - 12 / 29) < 0.04
+def test_stochastic_outages_skip_scheduled_starts():
+    down = np.zeros(100, bool)
+    down[10:20] = True   # starts in a scheduled interval: not stochastic, even after it ends
+    down[40:50] = True   # stochastic
+    down[60:80] = True   # stochastic, but a scheduled interval starting at 70 is decided
+    m = stochastic_outages(down, [(8, 15, _UP), (70, 90, _UP)])
+    assert not m[10:20].any() and m[40:50].all() and m[60:70].all() and not m[70:80].any() and m.sum() == 20
+
+
+def test_triggered_exits_only_while_partner_in_stochastic_outage():
+    n = 20000
+    states = {"H1": np.full(n, _UP), "L1": np.full(n, _UP)}
+    stochastic = {"H1": np.zeros(n, bool), "L1": np.zeros(n, bool)}
+    stochastic["L1"][5000:15000] = True
+    group = {"detectors": ["H1"], "partners": ["L1"], "rate_per_day": 2.0}
+    shape = ExitShape({"H1": ln_model(600.0)})
+    dt_days = 60.0 / 86400
+    counts = []
+    for seed in range(200):
+        x = {k: v.copy() for k, v in states.items()}
+        added = add_triggered_exits(x, stochastic, [group], shape, {"H1": "H1", "L1": "L1"}, dt_days,
+                                    np.random.default_rng(seed))
+        assert all(5000 <= i < 15000 and j - i == 10 for _, i, j in added)
+        assert np.all(x["L1"] == _UP)
+        counts.append(len(added))
+    # Exposure 10000 min = 6.94 d at 2 per day, less the time held out by earlier exits
+    expected = 2.0 * 10000 * dt_days
+    assert 0.9 * expected < np.mean(counts) <= 1.01 * expected
+
+
+def test_triggered_group_needs_all_members_up_and_uses_shape():
+    n = 5000
+    states = {"H1": np.full(n, _UP), "L1": np.full(n, _UP), "V1": np.full(n, _UP)}
+    states["L1"][:2500] = _DOWN
+    stochastic = {"H1": np.zeros(n, bool), "L1": np.zeros(n, bool), "V1": np.ones(n, bool)}
+    group = {"detectors": ["H1", "L1"], "partners": ["V1"], "rate_per_day": 50.0}
+    shape = ExitShape({"H1": ln_model(600.0), "L1": ln_model(1200.0)}, offset_mean_s=1.0)
+    added = add_triggered_exits(states, stochastic, [group], shape, {"H1": "H1", "L1": "L1", "V1": "V1"},
+                                60.0 / 86400, np.random.default_rng(1))
+    starts = {}
+    for name, i, j in added:
+        starts.setdefault(name, []).append((i, j))
+    assert starts and all(i >= 2500 for i, _ in starts["H1"])
+    for (i, j), (k, m) in zip(starts["H1"], starts["L1"]):
+        assert k == i and j - i == 10 and m - k == 20
+
+
+def test_past_run_replay_leaves_out_triggered_exits():
+    groups = load_triggered_exits("o4b")["groups"]
+    trig = {(d, round(a, 3)) for g in groups for ev in g["exits"] for d, (a, _) in ev.items()}
+    assert trig
+    every = load_scheduled_exits("o4b")
+    replay = load_scheduled_exits("o4b", triggered=False)
+    assert len(every) - len(replay) == len(trig)
+    assert not any((d, round(a, 3)) in trig for b in replay for d, (a, _) in b["detectors"].items())

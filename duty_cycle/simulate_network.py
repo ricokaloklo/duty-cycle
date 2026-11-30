@@ -464,6 +464,9 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             states, lengths = disturbance.simulate_segment_lengths(initial_state, self.nmax)
             output[name] = np.repeat(states, lengths)
 
+        # Each component's scheduled intervals (maintenance, breaks, exits), e.g. to tell its
+        # stochastic outages from scheduled ones afterwards
+        self._scheduled_intervals = {name: list(v) for name, v in intervals.items()}
         forced = self._forced_down_steps(
             {name: series for name, series in output.items()
              if not isinstance(self.disturbances[name], (ScheduledDowntime, WeibullCondition))}

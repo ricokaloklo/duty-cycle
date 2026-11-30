@@ -7,7 +7,8 @@ The generator combines, for each detector,
 - earthquakes that knock detectors down with a magnitude- and distance-dependent
   probability at the arrival of the surface waves,
 - scheduled weekly maintenance at fixed local times,
-- common-cause shocks hitting H1 and L1 together,
+- scheduled exits (replayed, drawn from a profile, or triggered by another detector's outage),
+- optionally common-cause shocks hitting several detectors together,
 - and optionally slow condition processes (GOOD/BAD stretches of days to weeks shared by
   several detectors, see simulate_external.WeibullCondition).
 
@@ -33,7 +34,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from . import _DOWN, _UP
+from . import _UP
 from .simulate import WeibullMixtureVLMC
 from .work_hours import DETECTOR_TIMEZONES, WORK_HOURS_KEYS, LocalTimeGrid
 from .simulate_external import (
@@ -45,18 +46,25 @@ from .simulate_external import (
     WeibullCondition,
 )
 from .simulate_network import IndependentUpDownSegmentsNetworkSimulator
-from .schedule import ScheduleProfile, load_scheduled_exits
+from .schedule import (
+    ExitShape,
+    ScheduleProfile,
+    add_triggered_exits,
+    load_scheduled_exits,
+    load_triggered_exits,
+    stochastic_outages,
+)
 from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates, load_planned_breaks
 
 FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
 # M>=5 events per day in the bundled 2025 USGS catalog
 DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
 # Lock losses of different detectors within 10 min of each other occur well beyond chance in
-# O1-O4b. Apart from earthquakes, they are labeled scheduled exits (duty_cycle.schedule): round-time
-# exits, and coincident losses of two detectors ("coordinated"). The logbooks confirm only some of the
-# coordinated ones as planned (about a third in O4b); the rest are unexplained coincidences, which the
-# exits replay (past runs) or the schedule profiles (new runs) reproduce at their observed rate.
-# There are therefore no random shared shocks by default.
+# O1-O4b. Separated by origin, the excess is earthquakes and scheduled exits confirmed in the
+# logbooks (exits taken together, and exits taken while the other detector was down anyway, which
+# simulations trigger from the other detector's simulated outages; duty_cycle.schedule). Coincident
+# losses of unknown origin are as frequent as independent losses give, so there are no random
+# shared shocks by default.
 
 
 def available_templates():
@@ -216,9 +224,8 @@ class NetworkGenerator:
     common_cause : dict, list of dict or None, optional
         {"rate_per_day": float, "hit_probability": {name: p}}, or a list of such processes
         (e.g. one per pair of detectors): random shocks that take down several detectors at
-        once. None (the default) or {} for none: coincident lock losses of past runs are earthquakes
-        or labeled scheduled exits, replayed or drawn from a schedule profile (see scheduled_exits;
-        the labels include coincidences that the logbooks do not show as planned).
+        once. None (the default) or {} for none: beyond chance, the coincident lock losses of past
+        runs are earthquakes and scheduled exits confirmed in the logbooks (see scheduled_exits).
     shared_outages : str, dict or None, optional
         Shared outages: hours- to days-long outages that several detectors suffer together for a
         common environmental cause (e.g. high microseism from ocean storms keeping both LIGO sites
@@ -232,12 +239,16 @@ class NetworkGenerator:
     scheduled_exits : str, list of dict, dict or None, optional
         Scheduled exits from observing (calibration, commissioning blocks, ...; see
         duty_cycle.schedule), which are decided rather than random: the name of a past run
-        (e.g. "o4b") for its own exits, a list of breaks as for planned_breaks, or
-        {"profile": name or schedule.ScheduleProfile, "detectors": {name: profile detector},
-        "align": True} to draw new exits for every realization (e.g. for future runs;
-        "detectors" defaults to the network's detectors that the profile knows). With "align"
-        (the default), exits of one detector alone are placed preferentially while other
-        detectors are down, as observed (ScheduleProfile.align).
+        (e.g. "o4b") for its own exits, a list of breaks as for planned_breaks (replayed as
+        given), or {"profile": name or schedule.ScheduleProfile, "detectors": {name: profile
+        detector}, "triggered": True} to draw new exits for every realization (e.g. for future
+        runs; "detectors" defaults to the network's detectors that the profile knows). With a
+        run's name or a profile, the triggered exits (taken because another detector was in a
+        stochastic outage anyway) are drawn from the simulated outages of the other detectors at the
+        run's or profile's rates with lengths from the fitted event shape
+        (schedule.add_triggered_exits) instead of replayed; the other exits are replayed at
+        their real times (a past run) or drawn from the fitted profile (ScheduleProfile). "triggered": False leaves
+        the triggered exits out of a profile.
     conditions : str, dict or None, optional
         The name of a preset (see available_condition_presets; e.g. "o4b": a
         condition for the whole network and one per detector, with parameters drawn from their
@@ -359,21 +370,34 @@ class NetworkGenerator:
         if planned_breaks:
             disturbances["planned_breaks"] = functools.partial(PlannedBreaks, breaks=planned_breaks)
             disturbed["planned_breaks"] = self.detectors
-        self.schedule_profile, self.schedule_roles, self.schedule_align = None, None, False
+        self.schedule_profile, self.schedule_roles = None, None
+        # Triggered exits: groups (schedule.load_triggered_exits), and network detector -> profile detector
+        self.triggered_exits, self.triggered_roles, self.triggered_shape = [], {}, None
+        self.last_triggered_exits = []  # (name, start_gps, end_gps) of the last sample's triggered exits
         if scheduled_exits is not None:
             fixed = []
             if isinstance(scheduled_exits, str):
-                fixed = load_scheduled_exits(scheduled_exits)
+                fixed = load_scheduled_exits(scheduled_exits, triggered=False)
+                trig = load_triggered_exits(scheduled_exits)
+                if trig["groups"]:
+                    self.triggered_exits = trig["groups"]
+                    self.triggered_shape = ExitShape.from_dict(trig["shape"])
+                    self.triggered_roles = {d: d for d in self.detectors}
             elif isinstance(scheduled_exits, (ScheduleProfile, dict)):
                 spec = scheduled_exits if isinstance(scheduled_exits, dict) else {"profile": scheduled_exits}
+                if "align" in spec:
+                    raise ValueError("scheduled_exits: 'align' was replaced by triggered exits ('triggered')")
                 profile = spec["profile"]
                 self.schedule_profile = profile if isinstance(profile, ScheduleProfile) else ScheduleProfile.load(profile)
-                self.schedule_align = spec.get("align", True)
                 self.schedule_roles = spec.get("detectors") or {
                     d: d for d in self.detectors if d in self.schedule_profile.detectors}
                 unknown = set(self.schedule_roles) - set(self.detectors)
                 if unknown:
                     raise ValueError(f"scheduled_exits maps unknown detectors {sorted(unknown)}")
+                if spec.get("triggered", True):
+                    self.triggered_exits = list(self.schedule_profile.triggered)
+                    self.triggered_shape = self.schedule_profile.shape
+                    self.triggered_roles = {n: r for n, r in self.schedule_roles.items() if r is not None}
             else:
                 fixed = list(scheduled_exits)
             disturbances["scheduled_exits"] = functools.partial(PlannedBreaks, breaks=fixed)
@@ -547,25 +571,22 @@ class NetworkGenerator:
         """
         rng = np.random.default_rng(seed)
         self.network.set_rng(rng)
-        single = []
         if self.schedule_profile is not None:
-            breaks = self.schedule_profile.draw(self.schedule_roles, self.start_gps, self.nmax * self.dt_seconds / 86400, rng)
-            if self.schedule_align and self.schedule_profile.alignment:
-                # Exits of one detector alone are placed afterwards, preferentially while others are down
-                single = [b for b in breaks if len(b["detectors"]) == 1]
-                breaks = [b for b in breaks if len(b["detectors"]) > 1]
-            self.network.disturbances["scheduled_exits"].breaks = breaks
+            self.network.disturbances["scheduled_exits"].breaks = self.schedule_profile.draw(
+                self.schedule_roles, self.start_gps, self.nmax * self.dt_seconds / 86400, rng)
         out = self.network.simulate_duty_cycle(self.draw_parameters(rng, conditions, work_hours))
-        if single:
-            down = {d: out[d] != _UP for d in self.detectors}
-            placed = self.schedule_profile.align(single, down, self.schedule_roles, self.start_gps, self.dt_seconds, rng)
-            for brk in placed:
-                (name, (a, b)), = brk["detectors"].items()
-                i = max(int((a - self.start_gps) // self.dt_seconds), 0)
-                j = min(int(np.ceil((b - self.start_gps) / self.dt_seconds)), self.nmax)
-                out[name][i:j] = _DOWN  # held out of observing; afterwards the realization goes on
+        self.last_triggered_exits = []
+        if self.triggered_exits:
+            # Exits taken while another detector is in a stochastic outage (not one that starts in its
+            # maintenance, a planned break or a scheduled exit), drawn from the simulated outages
+            scheduled = getattr(self.network, "_scheduled_intervals", {})
+            stochastic = {d: stochastic_outages(out[d] != _UP, scheduled.get(d, [])) for d in self.detectors}
+            added = add_triggered_exits(out, stochastic, self.triggered_exits, self.triggered_shape,
+                                        self.triggered_roles, self.dt_seconds / 86400, rng)
+            for name, i, j in added:
                 out["scheduled_exits"][i:j] = _UP
-            self.network.disturbances["scheduled_exits"].breaks += placed
+            self.last_triggered_exits = [(name, self.start_gps + i * self.dt_seconds, self.start_gps + j * self.dt_seconds)
+                                         for name, i, j in added]
         return out
 
     def sample_segments(self, seed=None, conditions=None, work_hours=None):

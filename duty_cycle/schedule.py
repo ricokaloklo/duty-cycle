@@ -3,26 +3,43 @@ Scheduled exits from observing: planned activities (calibration measurements, co
 blocks, ...) that take detectors out of observing at a scheduled time, often at several
 sites at once. They are decided by people rather than random, so they are not part of the
 stochastic lock model: the template fits treat them as interruptions, and simulations add
-them as fixed outages.
+them as fixed outages. The exits of past runs are lock ends that the logbooks confirm, event by
+event, as intentional drops from observing (data/scheduled_exits.json).
+
+Some exits are taken because another detector is down anyway ("triggered" exits): exit events
+(one detector, or several leaving together within 10 min) that start while a detector outside the
+event is in a stochastic outage (a lock loss or an earthquake outage, not maintenance, a planned
+break or its own exit). Their timing follows the other detector's outages, which are random, so
+simulations draw them anew: for each group of detectors that left together, while all of them
+are observing and another detector is in a stochastic outage, the group leaves observing at a
+constant rate (events per day of such time), with lengths and offsets from the fitted event shape
+(data/triggered_exits.json; add_triggered_exits).
+
+Event shape (ExitShape, fitted by maximum likelihood): per detector, exit lengths from a mixture of
+one or two lognormals; the lengths of detectors leaving together are correlated through a Gaussian
+copula (one coefficient); the detectors after the first leave after an exponential delay.
 
 - find_scheduled_exits detects them in a timeline: lock ends within a tolerance of the
   half hour (UTC), outside the weekly maintenance windows; find_coordinated_exits finds
-  those taken at several sites together (lock ends within ten minutes of each other).
-- load_scheduled_exits gives those of a past run (data/scheduled_exits.json), e.g. for new
-  instances of that run.
-- ScheduleProfile resamples the exits of past runs for future runs: network events (exits
-  at several detectors within a few minutes count as one event), each keeping its weekday,
-  UTC time, the detectors it took out and how long each stayed out.
+  lock ends at several sites within ten minutes of each other (candidates only).
+- load_scheduled_exits gives those of a past run, e.g. for new instances of that run (all
+  of them, or without the triggered ones, which load_triggered_exits describes).
+- ScheduleProfile is a fitted generative model of the exits for future runs: weekly slots
+  (recurring appointments at a weekday and local time, with a distribution over which detectors
+  leave in a given week, none if it does not take place, and their own lengths), a
+  background of other exits (Poisson rate, weekday and hour distributions, detector sets), the
+  event shape, and the triggered-exit rates. Nothing is copied from observed events.
 """
 import json
 import pathlib
 
 import numpy as np
 
-from .utils import gps_to_datetime
+from .utils import datetime_to_gps, gps_to_datetime
 
 DATA_DIR = pathlib.Path(__file__).resolve().parent / "data"
 EXITS_FILE = DATA_DIR / "scheduled_exits.json"
+TRIGGERED_FILE = DATA_DIR / "triggered_exits.json"
 PROFILE_DIR = DATA_DIR / "schedule_profiles"
 WEEK_S = 7 * 86400.0
 
@@ -100,9 +117,18 @@ def find_coordinated_exits(ends, window_s=600.0, exclude=None):
     return out
 
 
-def load_scheduled_exits(run):
+def load_scheduled_exits(run, triggered=True):
     """
     Scheduled exits of a past run, as breaks for simulate_external.PlannedBreaks.
+
+    Parameters
+    ----------
+    run : str
+    triggered : bool, optional
+        Include the triggered exits (taken while another detector was in a stochastic outage;
+        see load_triggered_exits). True (the default) gives all the run's exits, as the fits
+        treat them; False only those whose timing does not depend on the other detectors, to be
+        replayed at their real times while the triggered ones are drawn anew.
 
     Returns
     -------
@@ -113,7 +139,183 @@ def load_scheduled_exits(run):
     if not EXITS_FILE.exists():
         return []
     exits = json.load(open(EXITS_FILE)).get(run.lower(), {})
-    return [{"detectors": {det: list(span)}, "restart": "up"} for det, spans in exits.items() for span in spans]
+    skip = {}
+    if not triggered:
+        for group in load_triggered_exits(run)["groups"]:
+            for ev in group["exits"]:
+                for det, (a, _) in ev.items():
+                    skip.setdefault(det, set()).add(round(a, 3))
+    return [{"detectors": {det: list(span)}, "restart": "up"} for det, spans in exits.items() for span in spans
+            if round(span[0], 3) not in skip.get(det, ())]
+
+
+def load_triggered_exits(run):
+    """
+    Triggered exits of a past run: {"groups": [...], "shape": {...}}. Groups {"detectors": [...],
+    "partners": [...], "rate_per_day", "n", "exposure_days", "exits"}, one per set of detectors
+    that left together: the rate is the maximum-likelihood Poisson rate n / exposure (exposure:
+    time all the group's detectors were observing while at least one partner was in a stochastic
+    outage); "exits" are the observed ones as {det: [start_gps, end_gps]} (to leave them out of a
+    replay). "shape": the run's fitted event shape (ExitShape). Empty groups if none are listed.
+    """
+    if not TRIGGERED_FILE.exists():
+        return {"groups": [], "shape": None}
+    return json.load(open(TRIGGERED_FILE)).get(run.lower(), {"groups": [], "shape": None})
+
+
+def stochastic_outages(state, scheduled):
+    """
+    DOWN steps that belong to stochastic outages: outages that do not start inside one of the
+    detector's scheduled intervals (maintenance, planned breaks, scheduled exits), without the
+    steps inside such intervals (a decided outage that begins while the detector is already down
+    in a simulation is still decided; in real timelines, decided outages start from observing).
+
+    Parameters
+    ----------
+    state : array of bool
+        True while DOWN, one entry per step.
+    scheduled : list of (start_step, end_step, ...)
+        The detector's scheduled intervals.
+
+    Returns
+    -------
+    mask : array of bool
+    """
+    down = np.asarray(state, bool)
+    edges = np.flatnonzero(np.diff(np.r_[0, down.astype(np.int8), 0]))
+    starts, ends = edges[::2], edges[1::2]
+    if len(starts) == 0:
+        return np.zeros(len(down), bool)
+    forced = np.zeros(len(down) + 1, np.int64)
+    for iv in scheduled:
+        forced[max(int(iv[0]), 0)] += 1
+        forced[min(int(iv[1]), len(down))] -= 1
+    in_sched = np.cumsum(forced)[:-1] > 0
+    mask = np.zeros(len(down), bool)
+    for a, b in zip(starts, ends):
+        if not in_sched[a]:
+            mask[a:b] = True
+    return mask & ~in_sched
+
+
+class ExitShape:
+    """
+    Fitted shape of exit events: lengths, their correlation within an event, and offsets.
+
+    Parameters
+    ----------
+    lengths_ln_s : dict
+        Detector (role) -> {"weights", "mu", "sigma"}: mixture of lognormals of the length in
+        seconds (mu and sigma of the log length).
+    length_correlation : float
+        Gaussian-copula correlation of the lengths of detectors leaving together.
+    offset_mean_s : float
+        Mean of the exponential delay of the detectors after the first in an event.
+    """
+    def __init__(self, lengths_ln_s, length_correlation=0.0, offset_mean_s=60.0):
+        self.lengths_ln_s = dict(lengths_ln_s)
+        self.length_correlation = float(length_correlation)
+        self.offset_mean_s = float(offset_mean_s)
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(d["lengths_ln_s"], d.get("length_correlation", 0.0), d.get("offset_mean_s", 60.0))
+
+    def to_dict(self):
+        return {"lengths_ln_s": self.lengths_ln_s, "length_correlation": self.length_correlation,
+                "offset_mean_s": self.offset_mean_s}
+
+    @staticmethod
+    def length_from_normal(model, z):
+        """Length (s) whose CDF value under the lognormal mixture is Phi(z)."""
+        from scipy import optimize, stats
+        w, mu, sd = (np.asarray(model[k], float) for k in ("weights", "mu", "sigma"))
+        if len(w) == 1:
+            return float(np.exp(mu[0] + sd[0] * z))
+        u = stats.norm.cdf(z)
+        f = lambda y: np.sum(w * stats.norm.cdf(y, mu, sd)) - u  # noqa: E731
+        return float(np.exp(optimize.brentq(f, np.min(mu - 12 * sd), np.max(mu + 12 * sd))))
+
+    def draw(self, roles, rng, lengths=None):
+        """
+        {name: (offset_s, length_s)} for detectors leaving together; roles: {name: role}.
+        lengths: one length model for all of them (e.g. a slot's); by default each detector's
+        own. The first detector (in random order) leaves at offset 0, the others after
+        exponential delays.
+        """
+        names = list(roles)
+        n = len(names)
+        rho = self.length_correlation if n > 1 else 0.0
+        z = np.sqrt(1 - rho) * rng.standard_normal(n) + np.sqrt(rho) * rng.standard_normal()
+        out = {}
+        for rank, k in enumerate(rng.permutation(n)):
+            name = names[k]
+            model = lengths if lengths is not None else self.lengths_ln_s[roles[name]]
+            offset = 0.0 if rank == 0 else float(rng.exponential(self.offset_mean_s))
+            out[name] = (offset, self.length_from_normal(model, z[k]))
+        return out
+
+
+def add_triggered_exits(states, stochastic, triggered, shape, roles, dt_days, rng):
+    """
+    Draw triggered exits into simulated series. For each group (a set of detectors that left
+    together), a Poisson process of rate rate_per_day over the steps where all its detectors are
+    UP and at least one partner is in a stochastic outage; in time order, an event at a step
+    where they are all still UP takes them out of observing with lengths and offsets drawn from
+    the fitted event shape (held DOWN; afterwards the series go on as simulated). Events at steps
+    where an earlier triggered exit already holds one of them DOWN are dropped, so the rate
+    applies to observing time only. Triggered exits do not trigger others.
+
+    Parameters
+    ----------
+    states : dict
+        Detector -> state array (modified in place: _DOWN during the exits).
+    stochastic : dict
+        Detector -> bool array, True in its stochastic outages (stochastic_outages).
+    triggered : list of dict
+        Groups {"detectors": [profile detectors], "partners": [profile detectors], "rate_per_day"}.
+    shape : ExitShape
+    roles : dict
+        Detector of the network -> profile detector; a group applies to the network's detectors
+        with its roles (all of them must be present), its partners to the others with a partner's
+        role.
+    dt_days : float
+        Step length in days.
+    rng : np.random.Generator
+
+    Returns
+    -------
+    exits : list of (detector, start_step, end_step)
+    """
+    from . import _DOWN, _UP
+    by_role = {}
+    for name, role in roles.items():
+        by_role.setdefault(role, []).append(name)
+    out = []
+    for group in triggered:
+        if group.get("rate_per_day", 0.0) <= 0:
+            continue
+        if any(role not in by_role for role in group["detectors"]):
+            continue
+        members = {name: role for role in group["detectors"] for name in by_role[role]}
+        partners = [o for role in group["partners"] for o in by_role.get(role, []) if o not in members]
+        if not partners:
+            continue
+        exposed = np.all([states[m] == _UP for m in members], axis=0) & np.any([stochastic[o] for o in partners], axis=0)
+        steps = np.flatnonzero(exposed)
+        if len(steps) == 0:
+            continue
+        n = rng.poisson(group["rate_per_day"] * len(steps) * dt_days)
+        for k in np.sort(rng.choice(steps, size=n)):
+            if any(states[m][k] != _UP for m in members):
+                continue
+            for name, (offset, length) in shape.draw(members, rng).items():
+                i = min(k + int(round(offset / 86400.0 / dt_days)), len(states[name]))
+                j = min(i + max(int(round(length / 86400.0 / dt_days)), 1), len(states[name]))
+                if i < j:
+                    states[name][i:j] = _DOWN
+                    out.append((name, int(i), int(j)))
+    return out
 
 
 def available_schedule_profiles():
@@ -122,81 +324,60 @@ def available_schedule_profiles():
 
 class ScheduleProfile:
     """
-    Empirical profile of scheduled exits, resampled for new runs.
+    Fitted generative model of the scheduled exits of past runs, to draw them for new runs.
 
     Parameters
     ----------
-    events : list of dict
-        Each {"weekday": 0-6 (Monday = 0, UTC), "time_s": seconds after 00:00 UTC,
-        "durations_s": {detector: seconds out of observing}}.
-    rate_per_week : float
-        Mean number of events per week.
     detectors : list of str
-        Detectors the profile was built from.
-    alignment : dict or None, optional
-        {detector: {other: odds ratio}}: exits of one detector alone are taken preferentially
-        while another detector is down (deferrable work done during the other site's outage),
-        measured as the odds ratio of the other being down at the exit against the same hour of
-        the week; see align.
+        Detectors (roles) the profile was fitted on.
+    background : dict
+        Exits outside the weekly slots (and not triggered): {"rate_per_week" (Poisson),
+        "weekday_p" (7 probabilities, Monday first, UTC), "hour_utc_p" (24), "half_hour_p"
+        (probability that an exit starts on the full or half hour, else uniformly within the
+        hour), "sets" ({"H1+L1": p, ...}: which detectors leave together)}.
+    slots : list of dict
+        Weekly appointments {"timezone", "weekday" (local, Monday = 0), "time_s" (local seconds
+        after midnight), "sd_s" (spread of the start), "sets" ({"H1+L1": p, ...; "": p}: which
+        detectors leave in a given week, "" for none: the slot does not take place), "p_week"
+        (1 - sets[""]), "lengths_ln_s" (one lognormal mixture for its exits)}.
+    shape : ExitShape or dict
+        Lengths of the background and triggered exits per detector, their correlation within an
+        event, and the offsets.
+    triggered : list of dict or None, optional
+        Groups of triggered exits {"detectors", "partners", "rate_per_day", ...} (see
+        load_triggered_exits and add_triggered_exits).
+    notes : str, optional
     """
-    def __init__(self, events, rate_per_week, detectors, notes="", alignment=None):
-        self.events = list(events)
-        self.rate_per_week = float(rate_per_week)
+    def __init__(self, detectors, background, slots, shape, triggered=None, notes=""):
         self.detectors = list(detectors)
+        self.background = dict(background)
+        self.slots = list(slots)
+        self.shape = shape if isinstance(shape, ExitShape) else ExitShape.from_dict(shape)
+        self.triggered = list(triggered or [])
         self.notes = notes
-        self.alignment = dict(alignment or {})
 
-    @classmethod
-    def from_exits(cls, runs, join_s=300.0, up_fraction=None, notes=""):
-        """
-        Build a profile from detected exits.
+    @property
+    def rate_per_week(self):
+        """Mean number of exit events per week (background and slots), without triggered exits."""
+        return self.background["rate_per_week"] + sum(s["p_week"] for s in self.slots)
 
-        Parameters
-        ----------
-        runs : list of (exits, span)
-            exits: {detector: array of (start_gps, end_gps)} for one run; span: (gps_start,
-            gps_end) of that run.
-        join_s : float, optional
-            Exits at different detectors starting within join_s are one network event.
-        up_fraction : list of float or None, optional
-            Fraction of each run's time the detectors were observing (and so could be taken
-            out). The observed rate is divided by it, since an exit can only be seen while
-            observing. By default 1.
-        """
-        events, weeks, detectors = [], 0.0, set()
-        for i, (exits, (gps_start, gps_end)) in enumerate(runs):
-            rows = sorted((float(a), float(b), det) for det, spans in exits.items() for a, b in spans)
-            detectors |= set(exits)
-            n_before = len(events)
-            current = None
-            for a, b, det in rows:
-                if current is None or a - current["start"] > join_s or det in current["durations_s"]:
-                    current = {"start": a, "durations_s": {}}
-                    events.append(current)
-                current["durations_s"][det] = b - a
-            weight = 1.0 / (up_fraction[i] if up_fraction is not None else 1.0)
-            for ev in events[n_before:]:
-                ev["weight"] = weight
-            weeks += (gps_end - gps_start) / WEEK_S
-        out = []
-        for ev in events:
-            when = gps_to_datetime(ev["start"])
-            out.append({"weekday": when.weekday(), "time_s": when.hour * 3600 + when.minute * 60 + when.second,
-                        "durations_s": ev["durations_s"], "weight": ev["weight"]})
-        rate = sum(ev["weight"] for ev in out) / weeks
-        return cls(out, rate, sorted(detectors), notes)
+    def to_dict(self):
+        return {"detectors": self.detectors, "notes": self.notes, "background": self.background,
+                "slots": self.slots, "shape": self.shape.to_dict(), "triggered": self.triggered}
 
     def to_json(self, path):
-        json.dump({"rate_per_week": self.rate_per_week, "detectors": self.detectors, "notes": self.notes,
-                   "alignment": self.alignment, "events": self.events}, open(path, "w"), indent=1)
+        json.dump(self.to_dict(), open(path, "w"), indent=1)
+
+    @classmethod
+    def from_dict(cls, d):
+        return cls(d["detectors"], d["background"], d["slots"], d["shape"], d.get("triggered"), d.get("notes", ""))
 
     @classmethod
     def load(cls, name_or_path):
         path = pathlib.Path(name_or_path)
         if not path.suffix:
             path = PROFILE_DIR / f"{name_or_path}.json"
-        d = json.load(open(path))
-        return cls(d["events"], d["rate_per_week"], d["detectors"], d.get("notes", ""), d.get("alignment"))
+        return cls.from_dict(json.load(open(path)))
 
     def draw(self, detectors, start_gps, duration_days, rng):
         """
@@ -215,82 +396,60 @@ class ScheduleProfile:
         -------
         breaks : list of dict
             For simulate_external.PlannedBreaks: {"detectors": {name: [start_gps, end_gps]},
-            "restart": "up"} per event, also carrying the event's "slot" (seconds after Monday
-            00:00 UTC) and "roles" (name -> profile detector) for align.
+            "restart": "up"} per exit.
         """
-        roles = {}
-        for name, role in detectors.items():
-            if role is not None:
-                roles.setdefault(role, []).append(name)
-        first = gps_to_datetime(start_gps)
-        # GPS of the Monday 00:00 UTC on or before the start; events are placed in whole weeks
-        # from there and those outside the run are dropped
-        week0 = start_gps - (first.weekday() * 86400 + first.hour * 3600 + first.minute * 60 + first.second
-                             + first.microsecond * 1e-6)
-        nweeks = int(np.ceil((start_gps - week0 + duration_days * 86400) / WEEK_S))
-        n = rng.poisson(self.rate_per_week * nweeks)
-        if n == 0 or not self.events:
-            return []
-        p = np.array([ev.get("weight", 1.0) for ev in self.events])
-        picks = rng.choice(len(self.events), size=n, p=p / p.sum())
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+        roles = {n: r for n, r in detectors.items() if r is not None}
+        by_role = {}
+        for name, role in roles.items():
+            by_role.setdefault(role, []).append(name)
+        end_gps = start_gps + duration_days * 86400
         breaks = []
-        for i in picks:
-            ev = self.events[i]
-            t = week0 + rng.integers(nweeks) * WEEK_S + ev["weekday"] * 86400 + ev["time_s"]
-            if not start_gps <= t < start_gps + duration_days * 86400:
-                continue
-            spans = {name: [t, t + dur] for role, dur in ev["durations_s"].items() for name in roles.get(role, [])}
-            if spans:
-                breaks.append({"detectors": spans, "restart": "up", "slot": ev["weekday"] * 86400 + ev["time_s"],
-                               "roles": {name: role for role in ev["durations_s"] for name in roles.get(role, [])}})
-        return breaks
 
-    def align(self, breaks, down, roles, start_gps, dt_seconds, rng):
-        """
-        Move single-detector exits to the week in which they best coincide with other detectors'
-        downtime, as observed: each exit keeps its weekday and time, and the week is drawn among
-        all weeks of the run with weight prod_o r_o for the other detectors o that are down then
-        (r_o the alignment odds ratio).
+        def add(t, names, lengths=None):
+            for name, (offset, length) in self.shape.draw({n: roles[n] for n in names}, rng, lengths).items():
+                if start_gps <= t + offset < end_gps:
+                    breaks.append({"detectors": {name: [t + offset, t + offset + length]}, "restart": "up"})
 
-        Parameters
-        ----------
-        breaks : list of dict
-            Single-detector exits from draw.
-        down : dict
-            Detector of the network -> boolean array (DOWN per step), e.g. from a simulation
-            without these exits.
-        roles : dict
-            Detector of the network -> detector of the profile.
-        start_gps, dt_seconds : float
-            GPS time of step 0 and step length.
-        rng : np.random.Generator
-
-        Returns
-        -------
-        breaks : list of dict
-            The exits at their new times.
-        """
-        nmax = len(next(iter(down.values())))
-        end_gps = start_gps + nmax * dt_seconds
+        # Weekly slots, at their local time
+        for slot in self.slots:
+            tz = ZoneInfo(slot["timezone"])
+            day = gps_to_datetime(start_gps).astimezone(tz).date()
+            day -= dt.timedelta(days=day.weekday())
+            while True:
+                d = day + dt.timedelta(days=slot["weekday"])
+                local = dt.datetime(d.year, d.month, d.day, tzinfo=tz) + dt.timedelta(seconds=slot["time_s"])
+                t = float(datetime_to_gps(local.astimezone(dt.timezone.utc)))
+                if t > end_gps:
+                    break
+                day += dt.timedelta(days=7)
+                if t < start_gps:
+                    continue
+                keys = list(slot["sets"])
+                p = np.array([slot["sets"][k] for k in keys], float)
+                key = keys[rng.choice(len(keys), p=p / p.sum())]
+                names = [n for role in key.split("+") if role for n in by_role.get(role, [])]
+                if names:
+                    add(t + rng.normal(0.0, slot["sd_s"]), names, slot["lengths_ln_s"])
+        # Background: Poisson number of events, each at a weekday and UTC hour of a random week
+        bg = self.background
+        sets = list(bg["sets"])
+        p_sets = np.array([bg["sets"][k] for k in sets], float)
         first = gps_to_datetime(start_gps)
         week0 = start_gps - (first.weekday() * 86400 + first.hour * 3600 + first.minute * 60 + first.second
                              + first.microsecond * 1e-6)
-        out = []
-        for brk in breaks:
-            (name, (a, b)), = brk["detectors"].items()
-            odds = self.alignment.get(roles.get(name), {})
-            others = [(o, odds[roles[o]]) for o in down if o != name and roles.get(o) in odds]
-            if not others:
-                out.append(brk)
-                continue
-            starts = week0 + brk["slot"] + WEEK_S * np.arange(int((end_gps - week0) / WEEK_S) + 1)
-            starts = starts[(starts >= start_gps) & (starts < end_gps)]
-            if len(starts) == 0:
-                continue
-            idx = np.clip(((starts - start_gps) / dt_seconds).astype(int), 0, nmax - 1)
-            w = np.ones(len(starts))
-            for o, r in others:
-                w *= np.where(down[o][idx], r, 1.0)
-            t = starts[rng.choice(len(starts), p=w / w.sum())]
-            out.append({**brk, "detectors": {name: [t, t + (b - a)]}})
-        return out
+        nw = int(np.ceil((end_gps - week0) / WEEK_S))
+        for _ in range(rng.poisson(bg["rate_per_week"] * duration_days / 7.0)):
+            while True:
+                wd = rng.choice(7, p=bg["weekday_p"])
+                hr = rng.choice(24, p=bg["hour_utc_p"])
+                sec = float(rng.choice([0.0, 1800.0])) if rng.random() < bg["half_hour_p"] else rng.uniform(0, 3600)
+                t = week0 + rng.integers(nw) * WEEK_S + wd * 86400 + hr * 3600 + sec
+                if start_gps <= t < end_gps:
+                    break
+            names = [n for role in sets[rng.choice(len(sets), p=p_sets / p_sets.sum())].split("+")
+                     for n in by_role.get(role, [])]
+            if names:
+                add(t, names)
+        return breaks

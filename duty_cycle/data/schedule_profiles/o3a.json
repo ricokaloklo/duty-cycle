@@ -1,0 +1,210 @@
+{
+ "detectors": [
+  "H1",
+  "L1",
+  "V1"
+ ],
+ "notes": "Fitted model of the scheduled exits of O3A (scheduled_exits.py, exit_model.py): exits that the logbooks confirm, event by event, as intentional drops from observing. Weekly slots (local-time appointments with a probability per week and per-detector participation), a background of other exits (Poisson rate, weekday and UTC-hour distributions, detector sets), lognormal-mixture lengths (per detector, and per slot), copula-correlated lengths and exponential offsets within an event, and the triggered-exit rates (exits taken while another detector was in a stochastic outage).",
+ "background": {
+  "rate_per_week": 1.0408553491746193,
+  "weekday_p": [
+   0.23809523809523808,
+   0.0,
+   0.2857142857142857,
+   0.23809523809523808,
+   0.23809523809523808,
+   0.0,
+   0.0
+  ],
+  "hour_utc_p": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.047619047619047616,
+   0.0,
+   0.047619047619047616,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.047619047619047616,
+   0.19047619047619047,
+   0.0,
+   0.09523809523809523,
+   0.14285714285714285,
+   0.047619047619047616,
+   0.047619047619047616,
+   0.19047619047619047,
+   0.0,
+   0.14285714285714285
+  ],
+  "half_hour_p": 0.8095238095238095,
+  "sets": {
+   "H1": 0.14285903989770032,
+   "V1": 0.3333253831092725,
+   "H1+L1": 0.5238155768888116
+  },
+  "n_events": 21,
+  "p_seen": 0.7717486288191502
+ },
+ "slots": [
+  {
+   "timezone": "America/Chicago",
+   "weekday": 2,
+   "time_s": 54003.0,
+   "sd_s": 60.0,
+   "p_week": 0.6841562116007673,
+   "sets": {
+    "": 0.3158437883992326,
+    "H1": 0.42102229621099857,
+    "L1": 0.05263773676078764,
+    "V1": 2.5822974349030713e-09,
+    "H1+L1": 0.21049616790187353,
+    "H1+V1": 2.4412795019517115e-09,
+    "L1+V1": 2.8517759100983224e-09,
+    "H1+L1+V1": 2.851754702832202e-09
+   },
+   "lengths_ln_s": {
+    "weights": [
+     1.0
+    ],
+    "mu": [
+     9.550397006952538
+    ],
+    "sigma": [
+     0.3748913320703046
+    ],
+    "n": 13
+   },
+   "n_events": 9,
+   "weeks": 26,
+   "weeks_with_exits": 9
+  }
+ ],
+ "shape": {
+  "lengths_ln_s": {
+   "H1": {
+    "weights": [
+     1.0
+    ],
+    "mu": [
+     8.8341444721525
+    ],
+    "sigma": [
+     0.7232274207651334
+    ],
+    "n": 19
+   },
+   "L1": {
+    "weights": [
+     0.4227217627320373,
+     0.5772782372679627
+    ],
+    "mu": [
+     8.16121739705939,
+     9.55639431262824
+    ],
+    "sigma": [
+     0.4270363925646112,
+     0.2008477406588882
+    ],
+    "n": 17
+   },
+   "V1": {
+    "weights": [
+     0.09999998110924174,
+     0.9000000188907583
+    ],
+    "mu": [
+     7.818832443803404,
+     9.64816218164139
+    ],
+    "sigma": [
+     0.05,
+     0.32535799418674666
+    ],
+    "n": 10
+   }
+  },
+  "length_correlation": 0.18177668266087088,
+  "offset_mean_s": 119.3125
+ },
+ "triggered": [
+  {
+   "detectors": [
+    "H1"
+   ],
+   "partners": [
+    "L1",
+    "V1"
+   ],
+   "n": 3,
+   "exposure_days": 40.59791666666667,
+   "rate_per_day": 0.07389541745779236
+  },
+  {
+   "detectors": [
+    "H1",
+    "L1"
+   ],
+   "partners": [
+    "V1"
+   ],
+   "n": 2,
+   "exposure_days": 19.020138888888887,
+   "rate_per_day": 0.10515170323852642
+  },
+  {
+   "detectors": [
+    "H1",
+    "V1"
+   ],
+   "partners": [
+    "L1"
+   ],
+   "n": 0,
+   "exposure_days": 16.350694444444443,
+   "rate_per_day": 0.0
+  },
+  {
+   "detectors": [
+    "L1"
+   ],
+   "partners": [
+    "H1",
+    "V1"
+   ],
+   "n": 4,
+   "exposure_days": 47.01111111111111,
+   "rate_per_day": 0.08508626802174427
+  },
+  {
+   "detectors": [
+    "L1",
+    "V1"
+   ],
+   "partners": [
+    "H1"
+   ],
+   "n": 0,
+   "exposure_days": 21.93402777777778,
+   "rate_per_day": 0.0
+  },
+  {
+   "detectors": [
+    "V1"
+   ],
+   "partners": [
+    "H1",
+    "L1"
+   ],
+   "n": 3,
+   "exposure_days": 47.88055555555555,
+   "rate_per_day": 0.06265591460230899
+  }
+ ]
+}
