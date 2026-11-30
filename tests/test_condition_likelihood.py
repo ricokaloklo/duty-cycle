@@ -111,8 +111,9 @@ def test_o4a_matches_the_shipped_fit():
     """Regression: the O4a likelihood at the first sample of the shipped preset."""
     from duty_cycle.condition_fit import make_likelihood
     from duty_cycle.generate import CONDITION_DIR, load_condition_preset
-    form = load_condition_preset("o4a")["fit_config"]["earthquake_hazard_form"]
-    like, priors = make_likelihood("o4a", earthquake_hazard_form=form)
+    config = load_condition_preset("o4a")["fit_config"]
+    like, priors = make_likelihood("o4a", work_hours=config["work_hours"],
+                                   earthquake_hazard_form=config["earthquake_hazard_form"])
     assert set(priors) == set(like.param_names)
     row = pd.read_csv(CONDITION_DIR / "o4a.csv").iloc[0]
     p = {}
@@ -120,7 +121,7 @@ def test_o4a_matches_the_shipped_fit():
         c, k = n.split(":", 1)
         p[n] = (row[f"{c}:scale_good_days"] if k == "mean_good_days" else
                 row[f"{c}:scale_bad_days"] if k == "mean_bad_days" else row[n])
-    assert like(p) == pytest.approx(-3419.7800427077846, abs=1e-6)
+    assert like(p) == pytest.approx(-3362.4043182658447, abs=1e-6)
 
 
 def test_preset_export_round_trip(tmp_path, monkeypatch):
@@ -174,7 +175,7 @@ def test_preset_fit_config_and_work_hours(tmp_path, monkeypatch):
 def test_shipped_preset_config():
     from duty_cycle.generate import load_condition_preset
     config = load_condition_preset("o4b")["fit_config"]
-    assert config["shared_outages_in_data"] and not config["work_hours"] and config["earthquake_hazard_form"] == "generator"
+    assert config["shared_outages_in_data"] and config["work_hours"] and config["earthquake_hazard_form"] == "generator"
 
 
 def test_span_cuts_the_run():

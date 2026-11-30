@@ -20,7 +20,7 @@
   "runs": [
    "o1"
   ],
-  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o1 templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o1 templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). With work-hours clocks (columns wh_<detector>:<key>, used with the same sample's templates). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
   "fit_config": {
    "run": "o1",
    "detectors": [
@@ -32,7 +32,7 @@
     1137254417.0
    ],
    "joint_templates": true,
-   "work_hours": false,
+   "work_hours": true,
    "shared_outages_in_data": true,
    "earthquake_hazard_form": "generator",
    "scheduled_exits_file": "scheduled_exits.json",
@@ -66,7 +66,7 @@
   "runs": [
    "o2"
   ],
-  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o2 templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o2 templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). With work-hours clocks (columns wh_<detector>:<key>, used with the same sample's templates). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
   "fit_config": {
    "run": "o2",
    "detectors": [
@@ -78,7 +78,7 @@
     1187733618.0
    ],
    "joint_templates": true,
-   "work_hours": false,
+   "work_hours": true,
    "shared_outages_in_data": true,
    "earthquake_hazard_form": "generator",
    "scheduled_exits_file": "scheduled_exits.json",
@@ -117,7 +117,7 @@
   "runs": [
    "o3a"
   ],
-  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o3a templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o3a templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). With work-hours clocks (columns wh_<detector>:<key>, used with the same sample's templates). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
   "fit_config": {
    "run": "o3a",
    "detectors": [
@@ -130,7 +130,7 @@
     1253977218.0
    ],
    "joint_templates": true,
-   "work_hours": false,
+   "work_hours": true,
    "shared_outages_in_data": true,
    "earthquake_hazard_form": "generator",
    "scheduled_exits_file": "scheduled_exits.json",
@@ -169,7 +169,7 @@
   "runs": [
    "o3b"
   ],
-  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o3b templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o3b templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). With work-hours clocks (columns wh_<detector>:<key>, used with the same sample's templates). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
   "fit_config": {
    "run": "o3b",
    "detectors": [
@@ -182,7 +182,7 @@
     1269363618.0
    ],
    "joint_templates": true,
-   "work_hours": false,
+   "work_hours": true,
    "shared_outages_in_data": true,
    "earthquake_hazard_form": "generator",
    "scheduled_exits_file": "scheduled_exits.json",
@@ -216,7 +216,7 @@
   "runs": [
    "o4a"
   ],
-  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o4a templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o4a templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). With work-hours clocks (columns wh_<detector>:<key>, used with the same sample's templates). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
   "fit_config": {
    "run": "o4a",
    "detectors": [
@@ -228,7 +228,7 @@
     1389456018.0
    ],
    "joint_templates": true,
-   "work_hours": false,
+   "work_hours": true,
    "shared_outages_in_data": true,
    "earthquake_hazard_form": "generator",
    "scheduled_exits_file": "scheduled_exits.json",
@@ -267,7 +267,7 @@
   "runs": [
    "o4b"
   ],
-  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o4b templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
+  "notes": "Posterior samples of an exact-likelihood fit (hidden Markov model over the GOOD/BAD states, nested sampling) of a network condition and one condition per detector, jointly with the detectors' o4b templates (columns <detector>:<parameter>, used when a detector runs on that template). GOOD/BAD stretches are exponential (shape 1). With work-hours clocks (columns wh_<detector>:<key>, used with the same sample's templates). Fitted with the shared outages in the data, so use without shared_outages. Earthquake hazard: generator form. Scales in days.",
   "fit_config": {
    "run": "o4b",
    "detectors": [
@@ -280,7 +280,7 @@
     1422118818.0
    ],
    "joint_templates": true,
-   "work_hours": false,
+   "work_hours": true,
    "shared_outages_in_data": true,
    "earthquake_hazard_form": "generator",
    "scheduled_exits_file": "scheduled_exits.json",
