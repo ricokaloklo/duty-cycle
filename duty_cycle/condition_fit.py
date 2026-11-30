@@ -188,7 +188,7 @@ def earthquake_outage_times(run, det):
 
 
 def forced_loss_rate(run, det, shared_outages_in_data=True, span=None):
-    """Forced lock losses per hour, as in the simulator's normalisation of the condition factors:
+    """Forced lock losses per hour, as in the simulator's normalization of the condition factors:
     expected earthquake losses, plus the shared outages when they are replayed (over span, GPS
     [start, end), by default the whole run)."""
     rs, re_ = span or OBSERVING_RUN_SPANS[run]

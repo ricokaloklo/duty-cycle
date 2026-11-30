@@ -12,7 +12,7 @@ The clock runs at a rate that depends on the local time: 1 on weekday nights, ``
 weekday working hours [start_hour, end_hour) and ``weekend`` on Saturdays and Sundays, with
 separate clocks for UP (lock) and DOWN (relock) durations. A DOWN clock slower than 1 during
 working hours holds outages until the working day ends; an UP clock faster than 1 shortens
-locks. The rates are normalised to an average of 1 over the simulated (or fitted) span, so
+locks. The rates are normalized to an average of 1 over the simulated (or fitted) span, so
 that the template keeps its meaning as the long-run average. A dead time (e.g. the shortest
 relock) runs on real time; only the rest of a duration runs on the clock.
 
@@ -55,7 +55,7 @@ class LocalTimeGrid:
         self.step_h = self.step_s / 3600.0
 
     def rates(self, start_hour, end_hour, work, weekend):
-        """Clock rate per cell, normalised to mean 1 (partial overlaps with working hours averaged)."""
+        """Clock rate per cell, normalized to mean 1 (partial overlaps with working hours averaged)."""
         lo = np.maximum(self.hour, start_hour)
         hi = np.minimum(self.hour + self.step_h, end_hour)
         frac = np.clip(hi - lo, 0.0, self.step_h) / self.step_h

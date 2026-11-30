@@ -232,7 +232,7 @@ class IndependentUpDownSegments(Simulator):
         """
         Draw segment lengths whose durations are multiplied by scale (e.g. by a condition process).
 
-        Models with a continuous duration distribution scale the durations before discretising,
+        Models with a continuous duration distribution scale the durations before discretizing,
         leaving their dead time (e.g. the shortest possible relock) unscaled; others scale the
         lengths in steps.
         """

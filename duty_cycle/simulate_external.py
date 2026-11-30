@@ -309,7 +309,7 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         lo, hi = k, k + 1
         values = list(table[k])
         while len(values) < min_count and (lo > 0 or hi < len(table)):
-            # Widen a sparse bin with its neighbours
+            # Widen a sparse bin with its neighbors
             if lo > 0:
                 lo -= 1; values += table[lo]
             if len(values) < min_count and hi < len(table):
@@ -657,10 +657,10 @@ class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance
         return effects
 
 
-def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, mean_down, external_rate=0.0,
+def normalize_condition_factors(fractions, up_factors, down_factors, mean_up, mean_down, external_rate=0.0,
                                 dead_up=0.0, dead_down=0.0):
     """
-    Normalisation constants (c_u, c_d) of condition-dependent duration factors.
+    Normalization constants (c_u, c_d) of condition-dependent duration factors.
 
     In regime j (a combination of GOOD/BAD conditions, occupying a fraction fractions[j] of
     the time), UP and DOWN durations are multiplied by c_u up_factors[j] and c_d
@@ -698,7 +698,7 @@ def normalise_condition_factors(fractions, up_factors, down_factors, mean_up, me
                 log_c = fit.x
                 break
         else:
-            raise RuntimeError(f"Could not normalise the condition factors: {message}")
+            raise RuntimeError(f"Could not normalize the condition factors: {message}")
     cu, cd = np.exp(log_c)
     return cu, cd
 
@@ -709,8 +709,8 @@ def joint_condition_factors(conditions, series, mean_up, mean_down, external_rat
 
     The conditions are independent, so the joint regimes are all GOOD/BAD combinations, with
     time fractions given by the products of the individual fractions; the factors of the
-    conditions in BAD multiply, and the result is normalised jointly
-    (normalise_condition_factors).
+    conditions in BAD multiply, and the result is normalized jointly
+    (normalize_condition_factors).
 
     Parameters
     ----------
@@ -720,9 +720,9 @@ def joint_condition_factors(conditions, series, mean_up, mean_down, external_rat
     mean_up, mean_down : float
         The detector's mean UP and DOWN durations.
     external_rate : float, optional
-        Rate of forced lock losses, see normalise_condition_factors.
+        Rate of forced lock losses, see normalize_condition_factors.
     dead_up, dead_down : float, optional
-        Dead times that the factors do not scale, see normalise_condition_factors.
+        Dead times that the factors do not scale, see normalize_condition_factors.
 
     Returns
     -------
@@ -739,7 +739,7 @@ def joint_condition_factors(conditions, series, mean_up, mean_down, external_rat
                 gu *= c.params["up_factor_bad"]
                 hd *= c.params["down_factor_bad"]
         fractions.append(f); g.append(gu); h.append(hd)
-    cu, cd = normalise_condition_factors(fractions, g, h, mean_up, mean_down, external_rate, dead_up, dead_down)
+    cu, cd = normalize_condition_factors(fractions, g, h, mean_up, mean_down, external_rate, dead_up, dead_down)
     up_scale = np.full(len(series[0]), cu)
     down_scale = np.full(len(series[0]), cd)
     for c, sr in zip(conditions, series):
@@ -760,9 +760,9 @@ class WeibullCondition(WeibullVLMC):
     are multiplied by up_factor_bad (< 1: shorter locks) and their DOWN durations by
     down_factor_bad (> 1: longer relocks), relative to GOOD.
 
-    The factors are normalised per detector so that its long-run lock-loss rate and duty
-    factor are those of its own model (normalise_condition_factors); a detector covered by
-    several conditions (e.g. its own, its site's and the network's) is normalised jointly
+    The factors are normalized per detector so that its long-run lock-loss rate and duty
+    factor are those of its own model (normalize_condition_factors); a detector covered by
+    several conditions (e.g. its own, its site's and the network's) is normalized jointly
     over all their combinations (joint_condition_factors). This treats the chunks as long
     compared with single segments. The condition then changes when the
     downtime happens (clustered in bad stretches, shared by the covered detectors) rather
@@ -791,7 +791,7 @@ class WeibullCondition(WeibullVLMC):
         factors : dict
             {"up": (factor in GOOD, factor in BAD), "down": (factor in GOOD, factor in BAD)}.
         """
-        cu, cd = normalise_condition_factors(
+        cu, cd = normalize_condition_factors(
             [1.0 - self.fraction_bad(), self.fraction_bad()],
             [1.0, self.params["up_factor_bad"]], [1.0, self.params["down_factor_bad"]], mean_up, mean_down,
         )

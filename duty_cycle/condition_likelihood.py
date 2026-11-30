@@ -7,7 +7,7 @@ GOOD/BAD; here the GOOD and BAD stretches are exponential (Weibull shape 1), so 
 a Markov chain. A detector's UP (DOWN) segment that starts while its covering conditions are in
 regime r has duration d = dead + f_r (d0 - dead), d0 from the detector's template, f_r = c * the
 product of the up_factor_bad (down_factor_bad) of the conditions that are BAD, and (c_u, c_d)
-normalised as in the simulator (simulate_external.normalise_condition_factors), so that the
+normalized as in the simulator (simulate_external.normalize_condition_factors), so that the
 long-run lock-loss rate and duty factor are the template's.
 
 The conditions are independent of the segments, so with the segments' start times fixed by the
@@ -31,7 +31,7 @@ except ImportError:  # pure-Python fallback (much slower)
         return args[0] if args and callable(args[0]) else (lambda f: f)
 
 from .durations import ShiftedWeibullMixture
-from .simulate_external import normalise_condition_factors
+from .simulate_external import normalize_condition_factors
 from .work_hours import WORK_HOURS_KEYS, LocalTimeGrid, clock_at, rate_at
 
 COND_PARAMS = ["mean_good_days", "mean_bad_days", "up_factor_bad", "down_factor_bad"]
@@ -247,7 +247,7 @@ class ConditionLikelihood:
                 fr.append((pb_net if nb else 1 - pb_net) * (pb_own if ob else 1 - pb_own))
                 g.append((net[2] if nb else 1.0) * (own[2] if ob else 1.0))
                 h.append((net[3] if nb else 1.0) * (own[3] if ob else 1.0))
-            cu, cd = normalise_condition_factors(fr, g, h, d.mean_up, d.mean_down, d.external_rate,
+            cu, cd = normalize_condition_factors(fr, g, h, d.mean_up, d.mean_down, d.external_rate,
                                                  d.up_mix[3], d.down_mix[3])
             rows.append(np.stack([d.segment_loglik(cu * g[r], cd * h[r]) for r in range(4)], axis=1))
         return np.concatenate(rows)[self.order]

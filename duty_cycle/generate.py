@@ -52,7 +52,7 @@ FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
 # M>=5 events per day in the bundled 2025 USGS catalog
 DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
 # Lock losses of different detectors within 10 min of each other occur well beyond chance in
-# O1-O4b. Apart from earthquakes, they are labelled scheduled exits (duty_cycle.schedule): round-time
+# O1-O4b. Apart from earthquakes, they are labeled scheduled exits (duty_cycle.schedule): round-time
 # exits, and coincident losses of two detectors ("coordinated"). The logbooks confirm only some of the
 # coordinated ones as planned (about a third in O4b); the rest are unexplained coincidences, which the
 # exits replay (past runs) or the schedule profiles (new runs) reproduce at their observed rate.
@@ -208,7 +208,7 @@ class NetworkGenerator:
         {"rate_per_day": float, "hit_probability": {name: p}}, or a list of such processes
         (e.g. one per pair of detectors): random shocks that take down several detectors at
         once. None (the default) or {} for none: coincident lock losses of past runs are earthquakes
-        or labelled scheduled exits, replayed or drawn from a schedule profile (see scheduled_exits;
+        or labeled scheduled exits, replayed or drawn from a schedule profile (see scheduled_exits;
         the labels include coincidences that the logbooks do not show as planned).
     shared_outages : str, dict or None, optional
         Shared outages: hours- to days-long outages that several detectors suffer together for a
@@ -244,7 +244,7 @@ class NetworkGenerator:
         detectors (e.g. one for the whole network and one per detector). GOOD and BAD stretches
         have Weibull durations with the given scales (days) and common shape; while BAD, the
         covered detectors' UP durations are multiplied by up_factor_bad and their DOWN durations
-        by down_factor_bad, relative to GOOD, with the overall factors normalised so that each
+        by down_factor_bad, relative to GOOD, with the overall factors normalized so that each
         detector keeps its template's duty factor and lock-loss rate. The parameter values can
         be left out here and given to draw_parameters instead (e.g. posterior draws).
     work_hours : dict or None, optional
@@ -252,7 +252,7 @@ class NetworkGenerator:
         "end_hour", "up_work", "up_weekend", "down_work", "down_weekend"}: the detector's lock
         and relock durations run on a clock whose rate is 1 on weekday nights, *_work during
         weekday working hours [start_hour, end_hour) local time and *_weekend on weekends,
-        normalised to mean 1 over the span (see duty_cycle.work_hours). Values can be left out
+        normalized to mean 1 over the span (see duty_cycle.work_hours). Values can be left out
         here and given to draw_parameters instead. None (the default): durations run on real time.
     """
     def __init__(

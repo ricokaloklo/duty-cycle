@@ -138,8 +138,8 @@ and `"ligo"` (all pooled); a future network maps its detectors to the roles, e.g
 Real detectors go through good and bad stretches of days to weeks, partly shared by the whole
 network. Condition processes model this with the same renewal machinery: a condition alternates
 between GOOD and BAD stretches with Weibull lengths, and while it is BAD the detectors it covers have
-shorter locks and longer relocks. The effect is normalised so that every detector keeps its template's
-duty factor and lock-loss rate: conditions move downtime around (clustering and synchronising it)
+shorter locks and longer relocks. The effect is normalized so that every detector keeps its template's
+duty factor and lock-loss rate: conditions move downtime around (clustering and synchronizing it)
 rather than adding to it.
 
 Presets (a network condition plus one per detector) are shipped for every run, O1-O4b; every
@@ -246,7 +246,7 @@ Measured on the GWOSC timelines in `duty_cycle/data` (analysis scripts are kept 
   keywords at both sites are only modestly more frequent around the coincidences than around
   ordinary lock losses: of the H1-L1 coincidences beyond chance that are not on the half hour,
   almost none in O3 and from a third to all in O1, O2, O4a and O4b are confirmed as planned, and
-  the rest (0-17 per run) are unexplained. All are labelled as exits, so they are replayed at their
+  the rest (0-17 per run) are unexplained. All are labeled as exits, so they are replayed at their
   real times for past runs and drawn from the schedule profiles for new ones, at their observed
   rate; there are no separate random shared shocks by default (`common_cause` still offers them).
 
@@ -328,7 +328,7 @@ O1, O2 and O4a are LIGO-only (19 statistics), O3a, O3b and O4b include Virgo (30
   it by the cause of the outages and comparing with the timelines shifted by 3-30 days, the shortfall
   is mostly Virgo being down while both LIGO detectors are (P = 0.44 simulated, 0.52 real), spread
   over maintenance, exits and earthquakes, plus ~1 point of slow shared variation. Before Virgo's
-  scheduled commissioning (Tuesday afternoons, October 2024) was labelled as exits it was 7.3%.
+  scheduled commissioning (Tuesday afternoons, October 2024) was labeled as exits it was 7.3%.
 - In a chronological holdout of O4b (fit up to 2024-10-31, simulate November-January) the coupling
   between the detectors is reproduced (H1-L1 P(both DOWN)/indep. 1.36 [1.23, 1.54] against 1.40), but
   each detector was down more in the winter than the model trained on April-October predicts (V1 duty
@@ -361,7 +361,7 @@ Known limitations:
   ~0). Condition processes fix this, but they rescale whole duration distributions: on S5 the
   calibrated conditions reproduce the weekly statistics while making short locks and relocks too
   frequent, which is why the fits also match lock and relock survival.
-- Slow trends over a run (improvement over the run, worse winters) are not modelled; a preset fitted
+- Slow trends over a run (improvement over the run, worse winters) are not modeled; a preset fitted
   on part of a run does not carry over to a later season (O4b holdout above).
 - The lock-loss rate depends on the time of day and is lower at weekends: at all three sites locks
   are lost 2-4 times faster during weekday working hours, and outages that start then last longer.

@@ -359,7 +359,7 @@ def load_planned_breaks(run):
     return json.load(open(path)).get(run.lower(), [])
 
 def great_circle_distance_km(lat1, lon1, lat2, lon2):
-    """Great-circle distance on a spherical Earth (radius 6371 km), vectorised."""
+    """Great-circle distance on a spherical Earth (radius 6371 km), vectorized."""
     p1, p2 = np.radians(lat1), np.radians(lat2)
     c = np.sin(p1) * np.sin(p2) + np.cos(p1) * np.cos(p2) * np.cos(np.radians(np.asarray(lon2) - np.asarray(lon1)))
     return 6371.0 * np.arccos(np.clip(c, -1.0, 1.0))

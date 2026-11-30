@@ -55,10 +55,10 @@ def visualize_duty_cycle(bit_ts, dt, use_tex=True):
     ax.set_ylabel(r"${\rm detector\;state}$", fontsize=12)
     ax.set_yticks([_UP, _DOWN], [r"${\rm UP}$", r"${\rm DOWN}$"])
 
-    ax.axvline(0.0, color="grey", linewidth=0.8, alpha=0.5)
-    ax.axvline(1.0, color="grey", linewidth=0.8, alpha=0.5)
-    ax.axhline(_UP, color="grey", linewidth=0.8, alpha=0.5)
-    ax.axhline(_DOWN, color="grey", linewidth=0.8, alpha=0.5)
+    ax.axvline(0.0, color="gray", linewidth=0.8, alpha=0.5)
+    ax.axvline(1.0, color="gray", linewidth=0.8, alpha=0.5)
+    ax.axhline(_UP, color="gray", linewidth=0.8, alpha=0.5)
+    ax.axhline(_DOWN, color="gray", linewidth=0.8, alpha=0.5)
     ax.set_xlabel(r"$t/T$", fontsize=12)
     ax.tick_params(axis='both', which='major', labelsize=12)
 

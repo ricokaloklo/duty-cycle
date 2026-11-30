@@ -4,7 +4,7 @@ import pytest
 import duty_cycle.generate as generate
 from duty_cycle import _DOWN, _UP
 from duty_cycle.schedule import ScheduleProfile, find_scheduled_exits, load_scheduled_exits
-from duty_cycle.simulate_external import normalise_condition_factors
+from duty_cycle.simulate_external import normalize_condition_factors
 from duty_cycle.utils import datetime_to_gps
 from tests.test_generate import fake_templates  # noqa: F401 (fixture)
 
@@ -77,7 +77,7 @@ def test_condition_factors_keep_dead_time():
     # Duty factor and loss rate are preserved with a relock floor that the factors do not scale
     pi, g, h = [0.7, 0.3], [1.0, 0.2], [1.0, 3.0]
     mean_up, mean_down, dead = 5.0, 1.0, 0.25
-    cu, cd = normalise_condition_factors(pi, g, h, mean_up, mean_down, dead_down=dead)
+    cu, cd = normalize_condition_factors(pi, g, h, mean_up, mean_down, dead_down=dead)
     up = np.array([cu * gi * mean_up for gi in g])
     down = np.array([dead + cd * hi * (mean_down - dead) for hi in h])
     rate = np.sum(np.array(pi) / (up + down))
