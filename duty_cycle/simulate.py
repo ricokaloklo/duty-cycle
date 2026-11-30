@@ -542,18 +542,20 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
     Use functools.partial(WeibullMixtureVLMC, ncomponents_up=..., ncomponents_down=...) to
     pass it as a component of a NetworkSimulator.
 
-    Optionally, the rare longest segments can come from an empirical tail instead of the
-    mixture: tails={"down": {"threshold": u, "values": [...], "probability": p}} draws a
-    DOWN duration from the given values (all > u) with probability p, and otherwise from
-    the mixture conditioned on being <= u. Durations are in the simulation time unit.
-    Tails only affect the segment-wise simulation, not the transition probabilities.
+    Optionally, the rare longest segments can come from a fitted tail instead of the mixture:
+    tails={"down": {"threshold": u, "probability": p, "excess_genpareto": {"shape": xi,
+    "scale": s}}} draws a DOWN duration u + (generalized Pareto excess) with probability p, and
+    otherwise from the mixture conditioned on being <= u. Durations (u, s) are in the simulation
+    time unit. Tails only affect the segment-wise simulation, not the transition probabilities.
     """
     def __init__(self, nmax, ncomponents_up=2, ncomponents_down=2, tails=None, **kwargs):
         super().__init__(nmax, **kwargs)
         self.tails = dict(tails) if tails is not None else {}
         for state, tail in self.tails.items():
             assert state in ("up", "down"), "tails keys must be 'up' or 'down'"
-            assert np.all(np.asarray(tail["values"]) > tail["threshold"]), "tail values must exceed the threshold"
+            if "values" in tail:
+                raise ValueError("tails: observed values are no longer resampled; give a fitted 'excess_genpareto'")
+            assert tail["excess_genpareto"]["scale"] > 0, "tail scale must be positive"
             assert 0 <= tail["probability"] < 1, "tail probability must be in [0, 1)"
         self.ncomponents = {"up": int(ncomponents_up), "down": int(ncomponents_down)}
         assert min(self.ncomponents.values()) >= 1, "need at least one component per state"
@@ -610,7 +612,10 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
         u = tail["threshold"]
         in_tail = self.rng.random(size) < tail["probability"]
         out = np.empty(size)
-        out[in_tail] = self.rng.choice(np.asarray(tail["values"], dtype=float), size=in_tail.sum())
+        g = tail["excess_genpareto"]
+        v = self.rng.random(in_tail.sum())
+        xi, sc = g["shape"], g["scale"]
+        out[in_tail] = u + (sc * np.expm1(-xi * np.log1p(-v)) / xi if abs(xi) > 1e-9 else -sc * np.log1p(-v))
         # The body: the mixture conditioned on <= u, by inverse-CDF sampling on [0, F(u)]
         nbody = size - in_tail.sum()
         if nbody > 0:

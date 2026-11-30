@@ -852,8 +852,6 @@ class PeriodicDowntime(ScheduledDowntime):
         GPS time of one gap start (the phase of the schedule); by default start_gps.
     length_hours : float, optional
         Gap length in hours, if fixed.
-    lengths_hours : array_like or None, optional
-        Observed gap lengths in hours to resample from (takes precedence over length_hours).
     lognormal : tuple or None, optional
         (mu, sigma) of log(length in hours), for lognormally distributed lengths.
     jitter_hours : float, optional
@@ -864,21 +862,18 @@ class PeriodicDowntime(ScheduledDowntime):
     skip_probability : float, optional
         Probability that a scheduled gap does not happen.
     """
-    def __init__(self, nmax, period_days=14.0, first_start_gps=None, length_hours=3.0, lengths_hours=None,
+    def __init__(self, nmax, period_days=14.0, first_start_gps=None, length_hours=3.0,
                  lognormal=None, jitter_hours=0.0, restart="up", skip_probability=0.0, **kwargs):
         super().__init__(nmax, **kwargs)
         self.period_days = period_days
         self.first_start_gps = first_start_gps
         self.length_hours = length_hours
-        self.lengths_hours = None if lengths_hours is None else np.asarray(lengths_hours, dtype=float)
         self.lognormal = lognormal
         self.jitter_hours = jitter_hours
         self.restart = restart
         self.skip_probability = skip_probability
 
     def _draw_lengths_hours(self, n):
-        if self.lengths_hours is not None:
-            return self.rng.choice(self.lengths_hours, size=n)
         if self.lognormal is not None:
             mu, sigma = self.lognormal
             return np.exp(mu + sigma * self.rng.standard_normal(n))

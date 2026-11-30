@@ -3,14 +3,12 @@
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     23.7711,
-     19.6197,
-     17.9283,
-     18.9333,
-     12.605
-    ],
-    "probability": 0.029069767441860465
+    "probability": 0.029069767441860465,
+    "n": 5,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o1_H1.csv",
@@ -27,23 +25,18 @@
    "3": -296.0447406807777
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o1_L1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     14.8753,
-     19.1233,
-     15.1494,
-     33.5503,
-     18.8797,
-     15.9872,
-     13.8761,
-     13.9694
-    ],
-    "probability": 0.03375527426160337
+    "probability": 0.03375527426160337,
+    "n": 8,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o1_L1.csv",
@@ -60,21 +53,18 @@
    "3": -417.8505315961337
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o2_H1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     13.4325,
-     21.6489,
-     37.5486,
-     31.1628,
-     13.9419,
-     20.5714
-    ],
-    "probability": 0.019543973941368076
+    "probability": 0.019543973941368076,
+    "n": 6,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o2_H1.csv",
@@ -91,19 +81,18 @@
    "3": -433.6441197489426
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o2_L1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     15.7739,
-     25.2322,
-     19.8078,
-     31.2919
-    ],
-    "probability": 0.007766990291262136
+    "probability": 0.007766990291262136,
+    "n": 4,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o2_L1.csv",
@@ -121,7 +110,7 @@
    "4": -711.6089765767174
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o2_V1": {
   "tails": {},
@@ -145,15 +134,12 @@
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     12.3008,
-     33.5844,
-     16.0442,
-     37.8489,
-     37.6836,
-     12.1725
-    ],
-    "probability": 0.02643171806167401
+    "probability": 0.02643171806167401,
+    "n": 6,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o3a_H1.csv",
@@ -170,18 +156,18 @@
    "3": -451.94577479463305
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o3a_L1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     47.6864,
-     90.3711,
-     16.0711
-    ],
-    "probability": 0.011583011583011582
+    "probability": 0.011583011583011582,
+    "n": 3,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o3a_L1.csv",
@@ -198,18 +184,18 @@
    "3": -371.4942638297946
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o3a_V1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     14.3317,
-     12.1094,
-     20.5203
-    ],
-    "probability": 0.0069767441860465115
+    "probability": 0.0069767441860465115,
+    "n": 3,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o3a_V1.csv",
@@ -226,7 +212,7 @@
    "3": -468.91804933038526
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o3b_H1": {
   "tails": {},
@@ -250,12 +236,12 @@
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     20.0611,
-     14.8011,
-     59.9722
-    ],
-    "probability": 0.023076923076923078
+    "probability": 0.023076923076923078,
+    "n": 3,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o3b_L1.csv",
@@ -272,19 +258,18 @@
    "3": -199.65063460409397
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o3b_V1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     15.4653,
-     25.0739,
-     16.3031,
-     19.0594
-    ],
-    "probability": 0.011834319526627219
+    "probability": 0.011834319526627219,
+    "n": 4,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o3b_V1.csv",
@@ -301,7 +286,7 @@
    "3": -418.7500217407595
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o3gk_G1": {
   "tails": {},
@@ -343,18 +328,12 @@
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     51.9267,
-     16.485,
-     12.0247,
-     12.7431,
-     15.9792,
-     17.6556,
-     17.8178,
-     12.1894,
-     16.5614
-    ],
-    "probability": 0.02356020942408377
+    "probability": 0.02356020942408377,
+    "n": 9,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o4a_H1.csv",
@@ -372,24 +351,18 @@
    "4": -672.4971921154872
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o4a_L1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     12.4228,
-     16.2122,
-     13.5444,
-     13.5653,
-     45.785,
-     15.7944,
-     12.7422,
-     41.4414,
-     17.6444
-    ],
-    "probability": 0.03214285714285714
+    "probability": 0.03214285714285714,
+    "n": 9,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o4a_L1.csv",
@@ -407,28 +380,18 @@
    "4": -440.6526364771013
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o4b_H1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     16.8361,
-     19.8878,
-     21.0953,
-     23.9686,
-     18.8572,
-     12.2572,
-     17.6347,
-     22.9336,
-     22.5594,
-     21.0339,
-     36.0331,
-     12.5261,
-     22.6028
-    ],
-    "probability": 0.024344569288389514
+    "probability": 0.024344569288389514,
+    "n": 13,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o4b_H1.csv",
@@ -446,23 +409,18 @@
    "4": -847.7461733435648
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o4b_L1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     15.7597,
-     15.1939,
-     12.9508,
-     27.7778,
-     18.8844,
-     41.8764,
-     16.0381,
-     35.8778
-    ],
-    "probability": 0.025889967637540454
+    "probability": 0.025889967637540454,
+    "n": 8,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o4b_L1.csv",
@@ -479,19 +437,18 @@
    "3": -526.3076135651436
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  },
  "o4b_V1": {
   "tails": {
    "down": {
     "threshold": 12.0,
-    "values": [
-     20.3458,
-     13.4336,
-     16.1519,
-     13.2733
-    ],
-    "probability": 0.0113314447592068
+    "probability": 0.0113314447592068,
+    "n": 4,
+    "excess_genpareto": {
+     "shape": 0.24296205052038938,
+     "scale_h": 7.623283582817104
+    }
    }
   },
   "file": "o4b_V1.csv",
@@ -509,6 +466,6 @@
    "4": -489.6777448535466
   },
   "time_unit": "hours",
-  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."
+  "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: probability of a natural outage longer than 12 h (full lengths, through later maintenance windows) and the excess over 12 h, a generalized Pareto fitted to all templates' (tails_fit.py)."
  }
 }

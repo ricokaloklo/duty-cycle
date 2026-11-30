@@ -153,7 +153,9 @@ def _catalog_rate_per_day(path):
 
 def _tails_in_days(tails_hours):
     return {
-        state: {"threshold": t["threshold"] / 24.0, "values": np.asarray(t["values"]) / 24.0, "probability": t["probability"]}
+        state: {"threshold": t["threshold"] / 24.0, "probability": t["probability"],
+                "excess_genpareto": {"shape": t["excess_genpareto"]["shape"],
+                                     "scale": t["excess_genpareto"]["scale_h"] / 24.0}}
         for state, t in tails_hours.items()
     }
 
@@ -207,8 +209,9 @@ class NetworkGenerator:
         simulate_external.PlannedBreaks, e.g.
         [{"start_gps": ..., "end_gps": ..., "detectors": None, "restart": "down"}].
     use_empirical_tails : bool, optional
-        Draw the rare longest outages from the template's observed ones (by default True);
-        the fitted mixtures underestimate the multi-day outages that dominate week-to-week
+        Draw the rare longest outages (over 12 h) from the fitted tail (by default True): the
+        template's probability of such an outage and a generalized Pareto excess fitted to all
+        templates; the fitted mixtures underestimate the multi-day outages that dominate week-to-week
         variability.
     common_cause : dict, list of dict or None, optional
         {"rate_per_day": float, "hit_probability": {name: p}}, or a list of such processes
