@@ -102,11 +102,12 @@ def available_shared_outage_presets():
 
 
 def load_shared_outages(name):
-    """A shared-outage preset: {"rate_per_day", "episodes", "month_weights", "detectors"}."""
+    """A shared-outage preset: {"rate_per_day", "episode_model", "min_overlap_h", "detectors"}."""
     d = json.load(open(SHARED_OUTAGES_FILE))
     if name not in d["presets"]:
         raise KeyError(f"Unknown shared-outage preset {name}; available: {sorted(d['presets'])}")
-    return {**d["presets"][name], "month_weights": d["month_weights"], "detectors": d["detectors"]}
+    return {**d["presets"][name], "episode_model": d["episode_model"], "min_overlap_h": d["min_overlap_h"],
+            "detectors": d["detectors"]}
 
 
 CONDITION_DIR = pathlib.Path(__file__).resolve().parent / "data" / "conditions"
@@ -220,10 +221,11 @@ class NetworkGenerator:
         common environmental cause (e.g. high microseism from ocean storms keeping both LIGO sites
         down; simulate_external.SharedOutages). The name of a preset (see
         available_shared_outage_presets: a past run, e.g. "o4a", or "ligo" for O1-O4b pooled),
-        or {"rate_per_day", "episodes", "month_weights" (or None), "detectors": [roles] or
-        {name: role}}; a preset's roles (H1, L1) apply to the network's detectors of the same
-        name unless "detectors" maps them, e.g. {"E1": "H1", "E2": "L1"}. Episodes occur at the
-        preset's mean rate, modulated by season (more in winter). None (the default) for none.
+        or {"rate_per_day", "episode_model", "min_overlap_h", "detectors": [roles] or {name: role}};
+        a preset's roles (H1, L1) apply to the network's detectors of the same name unless
+        "detectors" maps them, e.g. {"E1": "H1", "E2": "L1"}. Episodes occur at the preset's rate
+        (constant over a run) and are drawn from the fitted episode model. None (the default) for
+        none.
     scheduled_exits : str, list of dict, dict or None, optional
         Scheduled exits from observing (calibration, commissioning blocks, ...; see
         duty_cycle.schedule), which are decided rather than random: the name of a past run
@@ -381,20 +383,14 @@ class NetworkGenerator:
             unknown = set(roles) - set(self.detectors)
             if unknown:
                 raise ValueError(f"shared_outages maps unknown detectors {sorted(unknown)}")
-            if roles and spec["episodes"]:
-                weights = spec.get("month_weights")
-                # Rate before the seasonal thinning, so that the mean rate over this span is rate_per_day
-                factor = 1.0
-                if weights is not None:
-                    from .utils import gps_to_datetime
-                    w = np.asarray(weights, dtype=float)
-                    months = [gps_to_datetime(self.start_gps + 86400 * k).month - 1
-                              for k in range(max(int(np.ceil(duration_days)), 1))]
-                    factor = w.max() / w[months].mean()
-                self.shared_outages = {"rate": spec["rate_per_day"] * factor}
+            if "episodes" in spec or "month_weights" in spec:
+                raise ValueError("shared_outages: observed episodes are no longer resampled; give a fitted "
+                                 "'episode_model' (see data/shared_outages.json)")
+            if roles and spec.get("episode_model"):
+                self.shared_outages = {"rate": spec["rate_per_day"]}
                 disturbances["shared_outages"] = functools.partial(
-                    SharedOutages, episodes=spec["episodes"], roles=roles, month_weights=weights,
-                    start_gps=self.start_gps)
+                    SharedOutages, model=spec["episode_model"], roles=roles,
+                    min_overlap_h=spec.get("min_overlap_h", 4.0))
                 disturbed["shared_outages"] = list(roles)
         for name, c in self.common_cause.items():
             disturbances[name] = functools.partial(CommonCauseDisturbance, hit_probability=c["hit_probability"])

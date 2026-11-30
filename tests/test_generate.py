@@ -181,10 +181,17 @@ def test_joint_condition_preset(fake_templates, tmp_path, monkeypatch):
                                      maintenance=False, conditions="j").joint_template_detectors == []
 
 
+def fixed_episode_model(lead_h=1.0, overlap_h=6.0):
+    """An episode model with (nearly) fixed times: H1 first, L1 after lead_h, overlap overlap_h, H1 ends last
+    after 1 h more (min_overlap_h 0)."""
+    tiny = 1e-6
+    return {"first_p": {"H1": 1.0, "L1": 0.0}, "last_p": {"H1": 1.0, "L1": 0.0},
+            "lead_ln_h": [np.log(lead_h), tiny], "overlap_ln_h": [np.log(overlap_h), tiny], "tail_ln_h": [0.0, tiny]}
+
+
 def test_shared_outages_switch_and_roles(fake_templates):
     from duty_cycle import _DOWN
-    spec = {"rate_per_day": 0.5, "month_weights": None, "detectors": ["H1", "L1"],
-            "episodes": [{"H1": [0.0, 6 * 3600.0], "L1": [3600.0, 8 * 3600.0]}]}
+    spec = {"rate_per_day": 0.5, "detectors": ["H1", "L1"], "min_overlap_h": 0.0, "episode_model": fixed_episode_model()}
     off = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220, duration_days=30)
     assert "shared_outages" not in off.network.disturbances
     on = generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220, duration_days=30,
@@ -193,8 +200,8 @@ def test_shared_outages_switch_and_roles(fake_templates):
     starts = np.flatnonzero(out["shared_outages"] == _UP)
     assert len(starts) > 5
     for i in starts[:3]:
-        # H1 down for 6 h from the event, L1 for 8 h from an hour later
-        assert np.all(out["H1"][i:i + 360] == _DOWN) and np.all(out["L1"][i + 60:i + 540] == _DOWN)
+        # H1 down for 1 + 6 + 1 = 8 h from the event, L1 for 6 h from an hour later
+        assert np.all(out["H1"][i:i + 480] == _DOWN) and np.all(out["L1"][i + 60:i + 420] == _DOWN)
     # Future detectors follow the roles they are mapped to
     fut = generate.NetworkGenerator({"E1": "fake_X1", "E2": "fake_X1"}, start_gps=1368195220, duration_days=30,
                                     coordinates={"E1": {"latitude": 50.0, "longitude": 6.0},
@@ -202,22 +209,31 @@ def test_shared_outages_switch_and_roles(fake_templates):
                                     earthquakes=False, maintenance_schedule={"E1": None, "E2": None},
                                     shared_outages={**spec, "detectors": {"E1": "H1", "E2": "L1"}})
     assert fut.network.disturbed_components["shared_outages"] == ["E1", "E2"]
+    with pytest.raises(ValueError):
+        generate.NetworkGenerator({"H1": "fake_X1", "L1": "fake_X1"}, start_gps=1368195220, duration_days=30,
+                                  shared_outages={"rate_per_day": 0.5, "detectors": ["H1", "L1"], "episodes": []})
 
 
-def test_shared_outage_episode_with_several_outages():
+def test_shared_outage_episode_model():
     from duty_cycle.simulate_external import SharedOutages
-    sh = SharedOutages(nmax=10, random_seed=1, roles={"H1": "H1", "L1": "L1"},
-                       episodes=[{"H1": [[0.0, 3600.0], [7200.0, 1800.0]], "L1": [[600.0, 4 * 3600.0]]}])
+    p = generate.load_shared_outages("ligo")
+    sh = SharedOutages(nmax=10, random_seed=1, roles={"H1": "H1", "L1": "L1"}, model=p["episode_model"],
+                       min_overlap_h=p["min_overlap_h"])
+    eps = [sh.draw_episode() for _ in range(5000)]
+    over = [min(e["H1"][0] + e["H1"][1], e["L1"][0] + e["L1"][1]) - max(e["H1"][0], e["L1"][0]) for e in eps]
+    assert min(over) >= p["min_overlap_h"] - 1e-9          # every episode overlaps at least min_overlap_h
+    first_l1 = np.mean([e["L1"][0] == 0.0 for e in eps])
+    assert first_l1 == pytest.approx(p["episode_model"]["first_p"]["L1"], abs=0.03)
     sh.dt = 60.0 / 86400
-    eff = sh.event_effects({"H1": None, "L1": None})
-    assert eff["H1"] == [(0, 60, _UP), (120, 30, _UP)] and eff["L1"] == [(10, 240, _UP)]
+    eff = sh.event_effects({"H1": None, "L1": None, "V1": None})
+    assert set(eff) == {"H1", "L1"} and all(len(v) == 1 and v[0][2] == _UP for v in eff.values())
 
 
 def test_shared_outage_presets():
     names = generate.available_shared_outage_presets()
     assert "ligo" in names and "o4a" in names
     p = generate.load_shared_outages("ligo")
-    assert len(p["month_weights"]) == 12 and p["rate_per_day"] > 0 and p["episodes"]
+    assert p["rate_per_day"] > 0 and set(p["episode_model"]["first_p"]) == {"H1", "L1"}
 
 
 def test_work_hours_clock(fake_templates):

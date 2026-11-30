@@ -640,58 +640,55 @@ class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDi
 
 class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance):
     """
-    Shared outages: episodes in which several detectors are out together for hours to days for a
+    Shared outages: episodes in which two detectors are out together for hours to days for a
     common environmental cause (e.g. high microseism from ocean storms keeping both LIGO sites
-    from relocking). Each episode resamples an observed one: every detector it covers goes down
-    at its own offset from the episode's start and stays down for its own observed outage
-    length, then is UP. An outage already under way becomes part of the episode: it lasts at
-    least the episode's outage length counted from its own start (the observed lengths run from
-    each detector's own lock loss).
-
-    Episodes occur as a Poisson process (the "rate" parameter, per unit time), thinned by
-    month_weights (12 relative weights, January first) when given, which needs start_gps (GPS
-    time of step 0): an event in month m is kept with probability month_weights[m] /
-    max(month_weights). The rate parameter is the rate before thinning.
+    from relocking). Episodes occur as a Poisson process (the "rate" parameter, per unit time);
+    each is drawn from a fitted model (data/shared_outages.json, realdata shared_fit.py): which
+    detector goes down first, the lead of the second, the overlap of their outages beyond
+    min_overlap_h, which ends last and how long its outage goes on after the overlap, the times
+    lognormal. Nothing is resampled from observed episodes. An outage already under way becomes
+    part of the episode: it lasts at least the episode's outage length counted from its own start.
 
     Parameters
     ----------
-    episodes : list of dict
-        Each {role: [[offset_s, duration_s], ...]} for the detectors (roles) it covers: the
-        outages of that detector in the episode (a single [offset_s, duration_s] also works).
+    model : dict
+        {"first_p": {role: p}, "last_p": {role: p}, "lead_ln_h", "overlap_ln_h", "tail_ln_h":
+        [mu, sigma] of ln hours} for a pair of roles.
     roles : dict
-        Component name -> role (detector of the episodes) whose outages it follows.
-    month_weights : list of 12 float or None, optional
+        Component name -> role (one of the model's two detectors).
+    min_overlap_h : float, optional
     """
-    def __init__(self, episodes=(), roles=None, month_weights=None, start_gps=None, time_unit_seconds=86400.0,
-                 **kwargs):
+    def __init__(self, model=None, roles=None, min_overlap_h=4.0, time_unit_seconds=86400.0, **kwargs):
         super().__init__(**kwargs)
-        self.episodes = list(episodes)
-        self.roles = dict(roles or {})
-        self.month_weights = None if month_weights is None else np.asarray(month_weights, dtype=float)
-        self.start_gps = start_gps
         self.time_unit_seconds = time_unit_seconds
+        self.model = model
+        self.roles = dict(roles or {})
+        self.min_overlap_h = float(min_overlap_h)
         self.current_step = 0
 
+    def draw_episode(self):
+        """{role: (offset_h, length_h)} of one episode."""
+        m = self.model
+        pair = list(m["first_p"])
+        first = pair[self.rng.choice(2, p=[m["first_p"][r] for r in pair])]
+        second = pair[0] if first == pair[1] else pair[1]
+        lognorm = lambda k: float(np.exp(m[k][0] + m[k][1] * self.rng.standard_normal()))  # noqa: E731
+        lead, overlap, tail = lognorm("lead_ln_h"), self.min_overlap_h + lognorm("overlap_ln_h"), lognorm("tail_ln_h")
+        last = pair[self.rng.choice(2, p=[m["last_p"][r] for r in pair])]
+        return {first: (0.0, lead + overlap + (tail if last == first else 0.0)),
+                second: (lead, overlap + (tail if last == second else 0.0))}
+
     def event_effects(self, components_coords):
-        if not self.episodes:
+        if not self.model:
             return {}
-        if self.month_weights is not None:
-            from .utils import gps_to_datetime
-            gps = self.start_gps + self.current_step * self.dt * self.time_unit_seconds
-            month = gps_to_datetime(gps).month - 1
-            if self.rng.random() >= self.month_weights[month] / self.month_weights.max():
-                return {}
-        episode = self.episodes[self.rng.integers(len(self.episodes))]
-        step_s = self.dt * self.time_unit_seconds
+        episode = self.draw_episode()
+        step_h = self.dt * self.time_unit_seconds / 3600
         effects = {}
         for name in components_coords:
             role = self.roles.get(name)
             if role in episode:
-                outages = episode[role]
-                if np.ndim(outages) == 1:
-                    outages = [outages]
-                effects[name] = [(int(round(offset / step_s)), max(int(round(duration / step_s)), 1), _UP)
-                                 for offset, duration in outages]
+                offset, length = episode[role]
+                effects[name] = [(int(round(offset / step_h)), max(int(round(length / step_h)), 1), _UP)]
         return effects
 
 
