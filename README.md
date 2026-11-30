@@ -140,7 +140,11 @@ network. Condition processes model this with the same renewal machinery: a condi
 between GOOD and BAD stretches with Weibull lengths, and while it is BAD the detectors it covers have
 shorter locks and longer relocks. The effect is normalized so that every detector keeps its template's
 duty factor and lock-loss rate: conditions move downtime around (clustering and synchronizing it)
-rather than adding to it.
+rather than adding to it. The normalization treats GOOD and BAD stretches as long compared with single
+locks and relocks, so it is approximate: with the shipped presets the long-run duty factor moves by
+less than 1 point (median over posterior draws), but stretches of a few locks with strong factors can
+move it by several points. The fits use the same normalization, so the presets are consistent with
+the data either way.
 
 Presets (a network condition plus one per detector) are shipped for every run, O1-O4b; every
 realization draws its parameters from the posterior of an exact-likelihood fit of the conditions
@@ -261,16 +265,16 @@ real timelines, both with gaps under 15 min bridged; real value, then simulated 
 | --- | --- | --- | --- | --- | --- | --- |
 | H1 duty factor | 0.598 / 0.625 [0.568, 0.670] | 0.592 / 0.585 [0.527, 0.624] | 0.712 / 0.720 [0.685, 0.744] | 0.787 / 0.787 [0.756, 0.806] | 0.676 / 0.668 [0.646, 0.703] | 0.485 / 0.495 [0.468, 0.521] |
 | L1 duty factor | 0.515 / 0.536 [0.500, 0.585] | 0.575 / 0.589 [0.551, 0.612] | 0.758 / 0.758 [0.723, 0.787] | 0.774 / 0.753 [0.717, 0.787] | 0.691 / 0.692 [0.643, 0.732] | 0.682 / 0.691 [0.662, 0.715] |
-| V1 duty factor |  |  | 0.764 / 0.763 [0.735, 0.786] | 0.760 / 0.746 [0.708, 0.780] |  | 0.710 / 0.709 [0.691, 0.727] |
+| V1 duty factor |  |  | 0.764 / 0.763 [0.735, 0.786] | 0.760 / 0.746 [0.708, 0.780] |  | 0.710 / 0.716 [0.697, 0.731] |
 | H1 locks | 244 / 238 [216, 261] | 430 / 429 [377, 481] | 328 / 326 [292, 349] | 260 / 267 [244, 304] | 534 / 518 [482, 563] | 699 / 662 [607, 707] |
 | L1 locks | 328 / 332 [298, 370] | 667 / 660 [612, 715] | 391 / 399 [361, 438] | 229 / 254 [231, 289] * | 425 / 419 [380, 459] | 530 / 526 [492, 563] |
-| V1 locks |  |  | 509 / 500 [460, 560] | 399 / 405 [354, 439] |  | 544 / 524 [490, 578] |
+| V1 locks |  |  | 509 / 500 [460, 560] | 399 / 405 [354, 439] |  | 544 / 515 [471, 565] |
 | H1&L1 both UP | 0.386 / 0.383 [0.338, 0.424] | 0.443 / 0.420 [0.378, 0.455] | 0.586 / 0.583 [0.542, 0.623] | 0.659 / 0.630 [0.591, 0.663] | 0.536 / 0.508 [0.461, 0.540] | 0.384 / 0.374 [0.350, 0.401] |
-| >=2 detectors UP |  |  | 0.820 / 0.817 [0.796, 0.832] | 0.849 / 0.836 [0.818, 0.855] |  | 0.679 / 0.683 [0.666, 0.701] |
-| no detector UP | 0.273 / 0.222 [0.191, 0.260] * | 0.276 / 0.249 [0.229, 0.269] * | 0.031 / 0.033 [0.027, 0.040] | 0.035 / 0.029 [0.021, 0.036] | 0.169 / 0.149 [0.124, 0.170] | 0.114 / 0.074 [0.068, 0.084] * |
+| >=2 detectors UP |  |  | 0.820 / 0.817 [0.796, 0.832] | 0.849 / 0.836 [0.818, 0.855] |  | 0.679 / 0.689 [0.671, 0.708] |
+| no detector UP | 0.273 / 0.222 [0.191, 0.260] * | 0.276 / 0.249 [0.229, 0.269] * | 0.031 / 0.033 [0.027, 0.040] | 0.035 / 0.029 [0.021, 0.036] | 0.169 / 0.149 [0.124, 0.170] | 0.114 / 0.084 [0.079, 0.094] * |
 | H1 weekly DF std | 0.134 / 0.112 [0.086, 0.136] | 0.299 / 0.277 [0.263, 0.298] * | 0.077 / 0.083 [0.067, 0.104] | 0.045 / 0.049 [0.037, 0.066] | 0.116 / 0.099 [0.074, 0.123] | 0.249 / 0.237 [0.227, 0.248] * |
 | L1 weekly DF std | 0.117 / 0.103 [0.079, 0.134] | 0.240 / 0.210 [0.198, 0.221] * | 0.123 / 0.098 [0.056, 0.141] | 0.113 / 0.106 [0.076, 0.146] | 0.169 / 0.140 [0.117, 0.189] | 0.209 / 0.202 [0.191, 0.209] * |
-| V1 weekly DF std |  |  | 0.104 / 0.067 [0.056, 0.082] * | 0.076 / 0.078 [0.060, 0.100] |  | 0.168 / 0.151 [0.143, 0.160] * |
+| V1 weekly DF std |  |  | 0.104 / 0.067 [0.056, 0.082] * | 0.076 / 0.078 [0.060, 0.100] |  | 0.168 / 0.150 [0.141, 0.157] * |
 | H1-L1 losses within 10 min | 28 / 22 [13, 30] | 45 / 48 [40, 61] | 48 / 44 [37, 54] | 41 / 40 [33, 47] | 70 / 51 [44, 62] * | 77 / 61 [50, 72] * |
 
 Duty factors and lock counts are reproduced. Each kind of outage acts on an outage already under way as
@@ -278,15 +282,16 @@ the data were classified (see "Forcing during an outage"); before this, earthqua
 outages that included the rest of outages already running, and episodes replaying one long outage
 several times counted the same downtime twice and made the LIGO duty factors 1-5 points low. Joint
 downtime is still somewhat low without conditions: the time with no detector UP in O1, O2 and O4b,
-H1-L1 P(both DOWN) relative to independence (O1 1.26, O2 1.44, O4a 1.43 against 1.40, 1.59, 1.69; with
-the condition presets 1.23, 1.42, 1.35). H1 and L1 lose lock together more often than independently in
+H1-L1 P(both DOWN) relative to independence (O1 1.27, O2 1.44, O4a 1.44 against 1.40, 1.59, 1.69; with
+the condition presets 1.24, 1.42, 1.38). H1 and L1 lose lock together more often than independently in
 general, not only to earthquakes: in the hours after M5-6 events both lose lock 2.1 times as often as
 independently, but 1.85 times in the same windows with the catalog shifted by days, so this is for the
 conditions, not a cross-site earthquake copula. In O4b the joint downtime with Virgo is also low: there
 scheduled exits, maintenance and breaks were taken while the other detector was down, which new
 instances of a past run cannot reproduce (the exits are replayed at their real times). The real H1-L1
-losses within 10 min are coordinated exits (12-58 per run) and earthquakes that took down both sites
-(10-27 per run), with 0-4 others; the simulations fall short by ~15-20 in O4a and O4b.
+losses within 10 min are lock ends labeled as coordinated exits (12-58 per run, including the
+coincidences that no log confirms, see Decided outages), earthquakes that took down both sites (10-27
+per run) and 0-4 others; the simulations fall short by ~15-20 in O4a and O4b.
 
 ### All runs with the condition presets
 
@@ -330,10 +335,14 @@ O1, O2 and O4a are LIGO-only (19 statistics), O3a, O3b and O4b include Virgo (30
   over maintenance, exits and earthquakes, plus ~1 point of slow shared variation. Before Virgo's
   scheduled commissioning (Tuesday afternoons, October 2024) was labeled as exits it was 7.3%.
 - In a chronological holdout of O4b (fit up to 2024-10-31, simulate November-January) the coupling
-  between the detectors is reproduced (H1-L1 P(both DOWN)/indep. 1.36 [1.23, 1.54] against 1.40), but
+  between the detectors is reproduced (H1-L1 P(both DOWN)/indep. 1.39 [1.23, 1.59] against 1.40), but
   each detector was down more in the winter than the model trained on April-October predicts (V1 duty
-  factor 0.67 against 0.77 [0.72, 0.80], H1 0.56 against 0.62), so the time with no detector UP is
-  low (5.7% against 9.0%): duty factors drift within a run (see the limitations).
+  factor 0.67 against 0.77 [0.72, 0.81], H1 0.56 against 0.63), so the time with no detector UP is
+  low (5.6% against 9.0%): duty factors drift within a run (see the limitations). Everything fitted
+  comes from the training period: conditions and templates, the scheduled-exit profile, the
+  earthquake outage lengths and the earthquake catalog; maintenance uses the generic schedule and
+  there are no empirical tails. Virgo's commissioning rules were found on the whole run, but 15 of
+  the 20 Tuesday-slot exits and all of the October blocks fall in the training period.
 - With the short gaps bridged, Virgo's relocks are reproduced (in O4b 63% last over an hour,
   simulated 62%; with the dropouts counted as lock losses the fit gave 36% against 54%).
 - With a 90% band, a perfect model leaves ~2 of 19 or ~3 of 30 statistics outside; the persistent misfits are
@@ -368,3 +377,6 @@ Known limitations:
   The default model leaves this out (it hardly changes network statistics); `work_hours` adds it.
 - The earthquake response is pooled over O1-O4a and over-predicts H1 in O3, when H1 had become less
   sensitive to earthquakes.
+- The empirical tails (`use_empirical_tails`, on by default: the longest natural outages, over 12 h,
+  resampled from the run) are not part of the fits. They hardly matter for network statistics:
+  without them the O4b time with no detector UP changes by less than 0.1 point.
