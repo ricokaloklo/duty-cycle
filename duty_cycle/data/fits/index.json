@@ -1619,17 +1619,11 @@
     "threshold": 12.0,
     "values": [
      20.3458,
-     28.3314,
-     13.5144,
-     14.1792,
-     14.3783,
-     13.4836,
-     13.4025,
      13.4336,
      16.1519,
      13.2733
     ],
-    "probability": 0.026385224274406333
+    "probability": 0.0113314447592068
    }
   },
   "earthquake_outages": {
@@ -1688,15 +1682,15 @@
   "ncomponents_up": 1,
   "ncomponents_down": 3,
   "lnZ_up": {
-   "1": -1278.4283087526314,
-   "2": -1278.160860244014,
-   "3": -1280.9120499411656
+   "1": -1214.2066808478364,
+   "2": -1213.2216985355844,
+   "3": -1215.9496928269525
   },
   "lnZ_down": {
-   "1": -677.0815006240927,
-   "2": -613.8600781284795,
-   "3": -597.3444492935392,
-   "4": -596.4888064701386
+   "1": -567.3746668906971,
+   "2": -507.36187786554336,
+   "3": -490.48507621259716,
+   "4": -489.6777448535466
   },
   "time_unit": "hours",
   "notes": "Exact-likelihood fit of WeibullMixtureVLMC to the GWOSC timeline with gaps under 15 min bridged; maintenance windows, planned breaks and scheduled exits as interruptions, earthquakes as a competing risk; relocks start at 15 min and leave out earthquake and shared outages (drawn separately in simulation). tails: observed natural outages longer than 12 h (full lengths, through later maintenance windows)."

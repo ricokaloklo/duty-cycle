@@ -298,12 +298,12 @@ O1, O2 and O4a are LIGO-only (19 statistics), O3a, O3b and O4b include Virgo (30
 | --- | --- | --- | --- | --- | --- | --- |
 | P(both DOWN)/indep. H1-L1 | 1.40 / 1.24 [1.14, 1.38] * | 1.59 / 1.42 [1.28, 1.56] * | 1.67 / 1.51 [1.22, 1.72] | 2.03 / 1.74 [1.49, 2.00] * | 1.69 / 1.38 [1.26, 1.55] * | 1.33 / 1.20 [1.12, 1.26] * |
 | P(both DOWN)/indep. H1-V1 |  |  | 0.95 / 1.15 [1.01, 1.29] * | 1.12 / 1.13 [0.99, 1.30] |  | 1.28 / 1.20 [1.14, 1.26] * |
-| P(both DOWN)/indep. L1-V1 |  |  | 1.07 / 1.15 [1.04, 1.35] | 1.19 / 1.16 [1.00, 1.38] |  | 1.52 / 1.33 [1.22, 1.47] * |
+| P(both DOWN)/indep. L1-V1 |  |  | 1.07 / 1.15 [1.04, 1.35] | 1.19 / 1.16 [1.00, 1.38] |  | 1.52 / 1.34 [1.25, 1.48] * |
 | Duty factor H1 | 0.60 / 0.63 [0.56, 0.70] | 0.59 / 0.58 [0.52, 0.64] | 0.71 / 0.71 [0.66, 0.74] | 0.79 / 0.78 [0.73, 0.81] | 0.68 / 0.69 [0.64, 0.72] | 0.48 / 0.49 [0.44, 0.52] |
 | Duty factor L1 | 0.51 / 0.54 [0.48, 0.59] | 0.58 / 0.59 [0.54, 0.62] | 0.76 / 0.74 [0.62, 0.77] | 0.77 / 0.77 [0.72, 0.80] | 0.69 / 0.71 [0.64, 0.77] | 0.68 / 0.69 [0.66, 0.71] |
-| Duty factor V1 |  |  | 0.76 / 0.77 [0.74, 0.81] | 0.76 / 0.74 [0.69, 0.79] |  | 0.71 / 0.70 [0.67, 0.74] |
+| Duty factor V1 |  |  | 0.76 / 0.77 [0.74, 0.81] | 0.76 / 0.74 [0.69, 0.79] |  | 0.71 / 0.72 [0.68, 0.75] |
 | Weekly DF rank corr H1-L1 | 0.13 / 0.34 [-0.05, 0.65] | 0.52 / 0.42 [0.21, 0.60] | -0.03 / 0.15 [-0.24, 0.54] | -0.35 / 0.09 [-0.28, 0.62] * | 0.40 / 0.15 [-0.14, 0.43] | -0.04 / 0.19 [-0.08, 0.37] |
-| Consecutive-lock correlation | 0.03 / 0.01 [-0.04, 0.10] | 0.16 / 0.07 [-0.00, 0.18] | 0.12 / 0.04 [-0.03, 0.13] | 0.06 / 0.05 [-0.02, 0.18] | 0.05 / 0.02 [-0.02, 0.10] | 0.12 / 0.04 [-0.00, 0.08] * |
+| Consecutive-lock correlation | 0.03 / 0.01 [-0.04, 0.10] | 0.16 / 0.07 [-0.00, 0.18] | 0.12 / 0.04 [-0.03, 0.13] | 0.06 / 0.05 [-0.02, 0.18] | 0.05 / 0.02 [-0.02, 0.10] | 0.12 / 0.04 [-0.01, 0.09] * |
 | Statistics outside the 90% band | 1 of 19 | 3 of 19 | 2 of 30 | 4 of 30 | 3 of 19 | 7 of 30 |
 
 - The H1-L1 joint downtime is low in every run (1.20-1.74 times the independent value simulated,
@@ -324,7 +324,7 @@ O1, O2 and O4a are LIGO-only (19 statistics), O3a, O3b and O4b include Virgo (30
   coordinated scheduled exits) give a weekly H1-L1 correlation of +0.27 [0.07, 0.41] without
   conditions, while the real value is 0.05: once they are accounted for, H1 and L1 again vary in
   opposite directions from week to week, which the model cannot produce.
-- The O4b time with no detector UP is low: 8.6% [7.3, 9.6] simulated against 11.4% real. Splitting
+- The O4b time with no detector UP is low: 8.4% [7.3, 9.6] simulated against 11.4% real. Splitting
   it by the cause of the outages and comparing with the timelines shifted by 3-30 days, the shortfall
   is mostly Virgo being down while both LIGO detectors are (P = 0.44 simulated, 0.52 real), spread
   over maintenance, exits and earthquakes, plus ~1 point of slow shared variation. Before Virgo's
