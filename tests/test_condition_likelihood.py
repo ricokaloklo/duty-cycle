@@ -120,7 +120,7 @@ def test_o4a_matches_the_shipped_fit():
         c, k = n.split(":", 1)
         p[n] = (row[f"{c}:scale_good_days"] if k == "mean_good_days" else
                 row[f"{c}:scale_bad_days"] if k == "mean_bad_days" else row[n])
-    assert like(p) == pytest.approx(-3257.3064089510776, abs=1e-6)
+    assert like(p) == pytest.approx(-3419.7800427077846, abs=1e-6)
 
 
 def test_preset_export_round_trip(tmp_path, monkeypatch):

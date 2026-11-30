@@ -1,34 +1,22 @@
 {
- "rate_per_week": 9.089884347453614,
+ "rate_per_week": 5.767111497754184,
  "detectors": [
   "H1",
   "L1",
   "V1"
  ],
- "notes": "Scheduled exits of O4B (scheduled_exits.py): lock ends within 30 s of the half hour UTC, lock ends within 10 min of another detector's, and lock ends in known weekly slots (Virgo, Tuesday 16:00 Rome in O4b) or commissioning periods (Virgo, October 2024), outside maintenance windows and planned breaks; exits within 5 min form one event.",
+ "notes": "Scheduled exits of O4B (scheduled_exits.py): lock ends that the logbooks confirm, event by event, as intentional drops from observing for planned work (calibration, commissioning, measurements, injections), among the candidates within 30 s of the half hour UTC, within 10 min of another detector's lock end, or in Virgo's O4b commissioning slots; outside maintenance windows and planned breaks; exits within 5 min form one event.",
  "alignment": {
-  "H1": {
-   "L1": 1.2497758673983344,
-   "V1": 0.5
-  },
   "L1": {
-   "H1": 2.3146132303955103,
-   "V1": 0.9308531755190972
+   "H1": 3.87550606345454,
+   "V1": 0.9675494426189236
   },
   "V1": {
-   "H1": 1.3145242404797262,
-   "L1": 2.1220769559785184
+   "H1": 1.3917173015799034,
+   "L1": 1.906104321107001
   }
  },
  "events": [
-  {
-   "weekday": 2,
-   "time_s": 75623,
-   "durations_s": {
-    "L1": 11434.0
-   },
-   "weight": 1.5990958008200462
-  },
   {
    "weekday": 3,
    "time_s": 66608,
@@ -41,8 +29,7 @@
    "weekday": 4,
    "time_s": 72407,
    "durations_s": {
-    "L1": 10506.0,
-    "H1": 14028.0
+    "L1": 10506.0
    },
    "weight": 1.5990958008200462
   },
@@ -64,42 +51,10 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 0,
-   "time_s": 7175,
-   "durations_s": {
-    "V1": 11323.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 70191,
-   "durations_s": {
-    "L1": 2484.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 7220,
-   "durations_s": {
-    "L1": 2822.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 2,
    "time_s": 55814,
    "durations_s": {
     "H1": 15918.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 77408,
-   "durations_s": {
-    "L1": 2526.0
    },
    "weight": 1.5990958008200462
   },
@@ -129,30 +84,6 @@
    "durations_s": {
     "H1": 7968.0,
     "L1": 1768.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 21823,
-   "durations_s": {
-    "H1": 14837.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 22392,
-   "durations_s": {
-    "L1": 10765.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 61195,
-   "durations_s": {
-    "L1": 2128.0
    },
    "weight": 1.5990958008200462
   },
@@ -213,7 +144,6 @@
    "time_s": 55800,
    "durations_s": {
     "L1": 12830.0,
-    "H1": 14187.0,
     "V1": 7072.0
    },
    "weight": 1.5990958008200462
@@ -239,18 +169,9 @@
   },
   {
    "weekday": 0,
-   "time_s": 55878,
+   "time_s": 56107,
    "durations_s": {
-    "L1": 6345.0,
     "V1": 10507.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 72017,
-   "durations_s": {
-    "H1": 22702.0
    },
    "weight": 1.5990958008200462
   },
@@ -259,22 +180,6 @@
    "time_s": 50458,
    "durations_s": {
     "V1": 16253.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 1,
-   "time_s": 85491,
-   "durations_s": {
-    "L1": 3269.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 1,
-   "time_s": 85953,
-   "durations_s": {
-    "H1": 19451.0
    },
    "weight": 1.5990958008200462
   },
@@ -304,47 +209,6 @@
     "L1": 1950.0,
     "H1": 1914.0,
     "V1": 2623.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 36781,
-   "durations_s": {
-    "L1": 4490.0,
-    "H1": 4749.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 66605,
-   "durations_s": {
-    "H1": 8574.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 66964,
-   "durations_s": {
-    "L1": 4992.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 1,
-   "time_s": 206,
-   "durations_s": {
-    "L1": 2527.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 1,
-   "time_s": 566,
-   "durations_s": {
-    "H1": 35271.0
    },
    "weight": 1.5990958008200462
   },
@@ -460,9 +324,8 @@
   },
   {
    "weekday": 5,
-   "time_s": 66379,
+   "time_s": 66606,
    "durations_s": {
-    "L1": 14165.0,
     "H1": 1968.0,
     "V1": 2008.0
    },
@@ -470,9 +333,8 @@
   },
   {
    "weekday": 0,
-   "time_s": 55647,
+   "time_s": 55804,
    "durations_s": {
-    "H1": 42102.0,
     "V1": 11719.0,
     "L1": 10706.0
    },
@@ -480,9 +342,8 @@
   },
   {
    "weekday": 2,
-   "time_s": 68475,
+   "time_s": 68503,
    "durations_s": {
-    "L1": 14498.0,
     "V1": 10157.0
    },
    "weight": 1.5990958008200462
@@ -504,26 +365,10 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 0,
-   "time_s": 10818,
-   "durations_s": {
-    "L1": 12970.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 1,
    "time_s": 50609,
    "durations_s": {
     "V1": 24816.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 35978,
-   "durations_s": {
-    "V1": 5037.0
    },
    "weight": 1.5990958008200462
   },
@@ -580,20 +425,11 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 6,
-   "time_s": 10825,
-   "durations_s": {
-    "H1": 12709.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 0,
    "time_s": 55800,
    "durations_s": {
     "H1": 20069.0,
-    "L1": 11009.0,
-    "V1": 12185.0
+    "L1": 11009.0
    },
    "weight": 1.5990958008200462
   },
@@ -616,18 +452,9 @@
   },
   {
    "weekday": 5,
-   "time_s": 75966,
+   "time_s": 75974,
    "durations_s": {
-    "L1": 1707.0,
     "H1": 1856.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 21629,
-   "durations_s": {
-    "H1": 3642.0
    },
    "weight": 1.5990958008200462
   },
@@ -653,15 +480,6 @@
    "time_s": 50415,
    "durations_s": {
     "V1": 22467.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 32159,
-   "durations_s": {
-    "L1": 2214.0,
-    "V1": 3793.0
    },
    "weight": 1.5990958008200462
   },
@@ -693,35 +511,10 @@
   },
   {
    "weekday": 3,
-   "time_s": 68392,
-   "durations_s": {
-    "L1": 1453.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
    "time_s": 73812,
    "durations_s": {
     "H1": 13402.0,
     "L1": 11138.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 23934,
-   "durations_s": {
-    "H1": 2754.0,
-    "L1": 2703.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 53993,
-   "durations_s": {
-    "L1": 4004.0
    },
    "weight": 1.5990958008200462
   },
@@ -738,14 +531,6 @@
    "time_s": 56136,
    "durations_s": {
     "V1": 11241.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 56511,
-   "durations_s": {
-    "L1": 15784.0
    },
    "weight": 1.5990958008200462
   },
@@ -801,9 +586,8 @@
   },
   {
    "weekday": 0,
-   "time_s": 68400,
+   "time_s": 68422,
    "durations_s": {
-    "L1": 15556.0,
     "V1": 15856.0
    },
    "weight": 1.5990958008200462
@@ -843,14 +627,6 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 0,
-   "time_s": 68403,
-   "durations_s": {
-    "L1": 16967.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 5,
    "time_s": 63422,
    "durations_s": {
@@ -863,8 +639,7 @@
    "weekday": 0,
    "time_s": 68386,
    "durations_s": {
-    "V1": 10080.0,
-    "L1": 14273.0
+    "V1": 10080.0
    },
    "weight": 1.5990958008200462
   },
@@ -910,14 +685,6 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 6,
-   "time_s": 59383,
-   "durations_s": {
-    "L1": 6170.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 0,
    "time_s": 54001,
    "durations_s": {
@@ -931,14 +698,6 @@
    "time_s": 51085,
    "durations_s": {
     "V1": 18090.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 1,
-   "time_s": 86392,
-   "durations_s": {
-    "H1": 24385.0
    },
    "weight": 1.5990958008200462
   },
@@ -961,26 +720,10 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 0,
-   "time_s": 5417,
-   "durations_s": {
-    "H1": 8191.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 1,
    "time_s": 50636,
    "durations_s": {
     "V1": 24619.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 55459,
-   "durations_s": {
-    "H1": 14522.0
    },
    "weight": 1.5990958008200462
   },
@@ -1002,14 +745,6 @@
   },
   {
    "weekday": 3,
-   "time_s": 23404,
-   "durations_s": {
-    "V1": 4639.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
    "time_s": 55801,
    "durations_s": {
     "H1": 13960.0,
@@ -1023,22 +758,6 @@
    "time_s": 57606,
    "durations_s": {
     "L1": 32069.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 80815,
-   "durations_s": {
-    "H1": 4671.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 81358,
-   "durations_s": {
-    "V1": 2728.0
    },
    "weight": 1.5990958008200462
   },
@@ -1077,31 +796,6 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 2,
-   "time_s": 54634,
-   "durations_s": {
-    "H1": 28957.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 3302,
-   "durations_s": {
-    "V1": 5067.0,
-    "L1": 6958.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 23395,
-   "durations_s": {
-    "H1": 6898.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 5,
    "time_s": 66661,
    "durations_s": {
@@ -1115,23 +809,6 @@
    "time_s": 67063,
    "durations_s": {
     "L1": 1704.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 81002,
-   "durations_s": {
-    "L1": 23250.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 22146,
-   "durations_s": {
-    "H1": 6446.0,
-    "V1": 15482.0
    },
    "weight": 1.5990958008200462
   },
@@ -1155,14 +832,6 @@
   },
   {
    "weekday": 5,
-   "time_s": 48606,
-   "durations_s": {
-    "L1": 23637.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 5,
    "time_s": 66603,
    "durations_s": {
     "V1": 2048.0
@@ -1174,8 +843,7 @@
    "time_s": 55809,
    "durations_s": {
     "V1": 11176.0,
-    "L1": 10924.0,
-    "H1": 11265.0
+    "L1": 10924.0
    },
    "weight": 1.5990958008200462
   },
@@ -1184,23 +852,6 @@
    "time_s": 50530,
    "durations_s": {
     "V1": 15700.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 73783,
-   "durations_s": {
-    "H1": 23984.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
-   "time_s": 21043,
-   "durations_s": {
-    "H1": 5340.0,
-    "L1": 2849.0
    },
    "weight": 1.5990958008200462
   },
@@ -1218,22 +869,6 @@
    "time_s": 66619,
    "durations_s": {
     "V1": 3303.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 17631,
-   "durations_s": {
-    "H1": 4989.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 18009,
-   "durations_s": {
-    "V1": 2731.0
    },
    "weight": 1.5990958008200462
   },
@@ -1272,14 +907,6 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 4,
-   "time_s": 28826,
-   "durations_s": {
-    "H1": 5560.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 5,
    "time_s": 66604,
    "durations_s": {
@@ -1307,33 +934,9 @@
   },
   {
    "weekday": 5,
-   "time_s": 43223,
-   "durations_s": {
-    "H1": 1026.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 5,
    "time_s": 66593,
    "durations_s": {
     "V1": 2074.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 25040,
-   "durations_s": {
-    "V1": 101993.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 34217,
-   "durations_s": {
-    "V1": 5069.0
    },
    "weight": 1.5990958008200462
   },
@@ -1342,22 +945,6 @@
    "time_s": 30193,
    "durations_s": {
     "V1": 48652.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 3598,
-   "durations_s": {
-    "H1": 3658.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 14428,
-   "durations_s": {
-    "H1": 6299.0
    },
    "weight": 1.5990958008200462
   },
@@ -1379,50 +966,10 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 6,
-   "time_s": 19773,
-   "durations_s": {
-    "V1": 12222.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 63903,
-   "durations_s": {
-    "H1": 13620.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 64426,
-   "durations_s": {
-    "V1": 2572.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 23940,
-   "durations_s": {
-    "V1": 51045.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 2,
    "time_s": 25511,
    "durations_s": {
     "V1": 36902.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
-   "time_s": 19917,
-   "durations_s": {
-    "V1": 51762.0
    },
    "weight": 1.5990958008200462
   },
@@ -1439,32 +986,6 @@
    "time_s": 28629,
    "durations_s": {
     "V1": 48249.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 52711,
-   "durations_s": {
-    "L1": 1218.0,
-    "V1": 4604.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 64824,
-   "durations_s": {
-    "H1": 1920.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
-   "time_s": 13768,
-   "durations_s": {
-    "H1": 6096.0,
-    "L1": 2625.0
    },
    "weight": 1.5990958008200462
   },
@@ -1494,36 +1015,10 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 5,
-   "time_s": 67106,
-   "durations_s": {
-    "H1": 4431.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 5417,
-   "durations_s": {
-    "V1": 6774.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 3,
    "time_s": 59452,
    "durations_s": {
-    "V1": 17909.0,
-    "L1": 2235.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 73040,
-   "durations_s": {
-    "H1": 6504.0,
-    "L1": 8678.0
+    "V1": 17909.0
    },
    "weight": 1.5990958008200462
   },
@@ -1545,22 +1040,6 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 0,
-   "time_s": 75042,
-   "durations_s": {
-    "L1": 2683.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 75380,
-   "durations_s": {
-    "V1": 2811.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 3,
    "time_s": 59480,
    "durations_s": {
@@ -1577,15 +1056,6 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 0,
-   "time_s": 29886,
-   "durations_s": {
-    "V1": 425467.0,
-    "H1": 15838.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 3,
    "time_s": 59409,
    "durations_s": {
@@ -1598,16 +1068,7 @@
    "time_s": 75602,
    "durations_s": {
     "H1": 1918.0,
-    "L1": 1703.0,
     "V1": 939.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 0,
-   "time_s": 7191,
-   "durations_s": {
-    "L1": 11399.0
    },
    "weight": 1.5990958008200462
   },
@@ -1655,27 +1116,11 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 3,
-   "time_s": 39623,
-   "durations_s": {
-    "V1": 4008.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 5,
    "time_s": 70205,
    "durations_s": {
     "L1": 1704.0,
     "V1": 1976.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 3573,
-   "durations_s": {
-    "V1": 1871.0
    },
    "weight": 1.5990958008200462
   },
@@ -1697,35 +1142,11 @@
   },
   {
    "weekday": 3,
-   "time_s": 14398,
-   "durations_s": {
-    "H1": 5516.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
    "time_s": 59402,
    "durations_s": {
     "L1": 13139.0,
     "H1": 12923.0,
     "V1": 8003.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 5,
-   "time_s": 57249,
-   "durations_s": {
-    "L1": 16525.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 5,
-   "time_s": 57810,
-   "durations_s": {
-    "H1": 8331.0
    },
    "weight": 1.5990958008200462
   },
@@ -1764,58 +1185,10 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 4,
-   "time_s": 75585,
-   "durations_s": {
-    "H1": 6834.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 6,
-   "time_s": 54014,
-   "durations_s": {
-    "H1": 3734.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 48630,
-   "durations_s": {
-    "H1": 21282.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 46808,
-   "durations_s": {
-    "V1": 6417.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 5,
-   "time_s": 46800,
-   "durations_s": {
-    "H1": 49509.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 1,
    "time_s": 54190,
    "durations_s": {
     "V1": 6723.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
-   "time_s": 3607,
-   "durations_s": {
-    "V1": 2740.0
    },
    "weight": 1.5990958008200462
   },
@@ -1833,14 +1206,6 @@
    "time_s": 61201,
    "durations_s": {
     "L1": 9275.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 3,
-   "time_s": 75571,
-   "durations_s": {
-    "V1": 58257.0
    },
    "weight": 1.5990958008200462
   },
@@ -1870,22 +1235,6 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 2,
-   "time_s": 32417,
-   "durations_s": {
-    "L1": 4965.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 77424,
-   "durations_s": {
-    "H1": 6343.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 3,
    "time_s": 59404,
    "durations_s": {
@@ -1903,35 +1252,11 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 0,
-   "time_s": 26978,
-   "durations_s": {
-    "V1": 41570.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 61172,
-   "durations_s": {
-    "L1": 4481.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 3,
    "time_s": 59422,
    "durations_s": {
     "L1": 1842.0,
     "H1": 16508.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 27001,
-   "durations_s": {
-    "H1": 6115.0
    },
    "weight": 1.5990958008200462
   },
@@ -1945,26 +1270,10 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 6,
-   "time_s": 53986,
-   "durations_s": {
-    "L1": 12764.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 2,
    "time_s": 59403,
    "durations_s": {
     "V1": 16623.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 2,
-   "time_s": 59842,
-   "durations_s": {
-    "H1": 20299.0
    },
    "weight": 1.5990958008200462
   },
@@ -1985,44 +1294,11 @@
    "weight": 1.5990958008200462
   },
   {
-   "weekday": 4,
-   "time_s": 30622,
-   "durations_s": {
-    "V1": 3070.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 45004,
-   "durations_s": {
-    "L1": 1048.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 4,
-   "time_s": 54556,
-   "durations_s": {
-    "H1": 5745.0,
-    "L1": 8996.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
    "weekday": 5,
    "time_s": 70203,
    "durations_s": {
     "L1": 1878.0,
     "H1": 1885.0
-   },
-   "weight": 1.5990958008200462
-  },
-  {
-   "weekday": 5,
-   "time_s": 73777,
-   "durations_s": {
-    "V1": 13488.0
    },
    "weight": 1.5990958008200462
   },
