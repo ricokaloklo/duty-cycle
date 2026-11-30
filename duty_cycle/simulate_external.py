@@ -173,10 +173,14 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     with the surface waves. phi is drawn from the observed (background-subtracted) distribution
     of the event's magnitude bin (`timing`), with the detectors' draws correlated through a
     Gaussian copula (`timing_correlation`), so that a strong event tends to unlock several sites
-    at the same phase, as observed. Detectors sharing an event lose lock together, which
-    correlates the network. The outage that follows is an earthquake outage, drawn from the
-    observed ones of the detector in the event's magnitude bin (about twice as long as an
-    ordinary relock, and longer for larger events), see __init__.
+    at the same phase, as observed. Whether the detectors of one event lose lock is coupled
+    through a Gaussian copula with one correlation (loss_correlation, fitted: the same event hits
+    the sites harder or more gently than its magnitude and distance say), on top of the
+    within-site coupling (site_correlation). The outage that follows an event with loss
+    probability above outage_min_probability is an earthquake outage, longer than an ordinary
+    relock and longer for larger events, with a fitted length distribution (see
+    sample_outage_hours and data/earthquake_outage_model.json); nothing is resampled from
+    observed outages.
 
     The default responses and timing were fitted to O1-O4b lock losses (timelines with gaps
     under 15 min bridged, decided outages excluded) in a window from 2 min before t_P to an hour
@@ -209,10 +213,10 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     # during an outage does not lengthen it (the fitted relock durations already include that)
     extends_outages = False
     _p_table = None
-    _outage_table = None
+    _outage_model = None
 
-    def __init__(self, response=None, sites=None, site_correlation=0.0, outage_hours=None, separate_outages=True,
-                 outage_samples=None, outage_min_probability=0.5, **kwargs):
+    def __init__(self, response=None, sites=None, site_correlation=0.0, loss_correlation=None, separate_outages=True,
+                 outage_models=None, outage_roles=None, outage_min_probability=0.5, outage_table=None, **kwargs):
         super().__init__(**kwargs)
         self.response = dict(self.default_response)
         if response is not None:
@@ -220,27 +224,28 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         # Earthquake outages last longer than ordinary relocks (the ground keeps moving), and
         # longer for larger events. A loss induced by an event whose loss probability exceeds
         # outage_min_probability (as in the fits, which leave these outages out of the relock
-        # distribution) starts an earthquake outage, after which the detector is UP:
-        # - outage_samples = {name: {"hours": [...], "magnitudes": [...]}} (e.g. a template's own
-        #   run): one of the 5 observed outages closest in magnitude to the event;
-        # - otherwise the observed outages of the detector in the event's magnitude bin, pooled
-        #   over runs (data/earthquake_outages.json; outage_hours = {name: [list per bin]}
-        #   overrides it, and a detector without its own uses all detectors pooled).
-        # Weaker events, and separate_outages=False, give an ordinary relock.
+        # distribution) starts an earthquake outage, after which the detector is UP; its length
+        # comes from the fitted model (data/earthquake_outage_model.json) of the detector, or of
+        # outage_roles[name] = (detector, run) (e.g. a detector running on another's template:
+        # that detector's model at that run's level), or outage_models[name] (a model dict as in
+        # the file); detectors without one use the model of all detectors pooled. outage_table
+        # replaces the whole file (e.g. a model fitted on part of a run). Weaker events, and
+        # separate_outages=False, give an ordinary relock.
+        self.outage_table = outage_table if outage_table is not None else self._load_outage_model()
         self.separate_outages = separate_outages
         self.outage_min_probability = outage_min_probability
-        self.outage_samples = {
-            name: (np.asarray(v["hours"], dtype=float), np.asarray(v["magnitudes"], dtype=float))
-            for name, v in (outage_samples or {}).items() if len(v["hours"]) >= 5
-        }
-        self.outage_hours = dict(self._load_outages()["hours"])
-        if outage_hours is not None:
-            self.outage_hours.update(outage_hours)
+        self.outage_models = dict(outage_models or {})
+        self.outage_roles = dict(outage_roles or {})
         # Detectors at the same site feel the same shaking: their losses are coupled through a
-        # Gaussian copula with correlation site_correlation (0: independent, 1: nested)
+        # Gaussian copula with correlation site_correlation (0: independent, 1: nested); all the
+        # detectors of an event with loss_correlation (default: fitted, data file)
         self.sites = dict(sites) if sites is not None else {}
         assert 0.0 <= site_correlation <= 1.0, "site_correlation must be in [0, 1]"
         self.site_correlation = site_correlation
+        if loss_correlation is None:
+            loss_correlation = self.outage_table.get("loss_correlation", 0.0)
+        assert 0.0 <= loss_correlation <= 1.0, "loss_correlation must be in [0, 1]"
+        self.loss_correlation = loss_correlation
         if self._origin_mags is None:
             raise ValueError("MagnitudeDependentTeleseismicActivity needs a catalog with a 'mag' column")
 
@@ -256,16 +261,20 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         return 1.0 / (1.0 + np.exp(-z))
 
     def _uniforms(self, names):
-        """One uniform per detector, correlated within sites through a Gaussian copula."""
+        """One uniform per detector: Gaussian copula with correlation loss_correlation between all
+        detectors of the event, and site_correlation (if larger) within a site."""
         from scipy.special import ndtr
-        rho = self.site_correlation
+        rho_e = self.loss_correlation
+        rho_s = max(self.site_correlation, rho_e)
+        event_z = self.rng.standard_normal()
         site_z = {}
         u = {}
         for name in names:
             site = self.sites.get(name, name)
             if site not in site_z:
                 site_z[site] = self.rng.standard_normal()
-            u[name] = ndtr(np.sqrt(rho) * site_z[site] + np.sqrt(1.0 - rho) * self.rng.standard_normal())
+            u[name] = ndtr(np.sqrt(rho_e) * event_z + np.sqrt(rho_s - rho_e) * site_z[site]
+                           + np.sqrt(1.0 - rho_s) * self.rng.standard_normal())
         return u
 
     @classmethod
@@ -282,39 +291,36 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         return t_p, np.maximum(t_r, t_p + 1.0)
 
     @classmethod
-    def _load_outages(cls):
-        if cls._outage_table is None:
+    def _load_outage_model(cls):
+        if cls._outage_model is None:
             import json
             import pathlib
-            path = pathlib.Path(__file__).resolve().parent / "data" / "earthquake_outages.json"
-            cls._outage_table = json.load(open(path)) if path.exists() else {"magnitude_bins": [5.0, 10.0], "hours": {}}
-        return cls._outage_table
+            path = pathlib.Path(__file__).resolve().parent / "data" / "earthquake_outage_model.json"
+            cls._outage_model = json.load(open(path)) if path.exists() else {"detectors": {}, "pooled": None}
+        return cls._outage_model
 
-    def sample_outage_hours(self, mag, component_name, min_count=5):
-        """Length [h] of an earthquake outage of component_name for an event of magnitude mag, or None."""
-        if component_name in self.outage_samples:
-            hours, mags = self.outage_samples[component_name]
-            # The min_count nearest in magnitude, all of those tied with the last one included
-            dist = np.abs(mags - mag)
-            cut = np.partition(dist, min(min_count, len(dist)) - 1)[min(min_count, len(dist)) - 1]
-            nearest = np.flatnonzero(dist <= cut + 1e-9)
-            return float(hours[self.rng.choice(nearest)])
-        bins = self._load_outages()["magnitude_bins"]
-        table = self.outage_hours.get(component_name)
-        if table is None:
-            if not self.outage_hours:
-                return None
-            table = [sum((t[j] for t in self.outage_hours.values()), []) for j in range(len(bins) - 1)]
-        k = int(np.clip(np.searchsorted(bins, mag, side="right") - 1, 0, len(table) - 1))
-        lo, hi = k, k + 1
-        values = list(table[k])
-        while len(values) < min_count and (lo > 0 or hi < len(table)):
-            # Widen a sparse bin with its neighbors
-            if lo > 0:
-                lo -= 1; values += table[lo]
-            if len(values) < min_count and hi < len(table):
-                values += table[hi]; hi += 1
-        return float(self.rng.choice(values)) if values else None
+    def outage_model(self, component_name):
+        """(model, run) of the earthquake-outage length of component_name, or (None, None)."""
+        if component_name in self.outage_models:
+            return self.outage_models[component_name], "pooled"
+        table = self.outage_table
+        det, run = self.outage_roles.get(component_name, (component_name, "pooled"))
+        model = table["detectors"].get(det, table.get("pooled"))
+        return model, (run if model is not None and model.get("per_run") else "pooled")
+
+    def sample_outage_hours(self, mag, component_name):
+        """
+        Length [h] of an earthquake outage of component_name for an event of magnitude mag, or None
+        (no model): ln(hours) = level + slope (M - 6) + offset_k + sigma_k * N(0, 1), component k
+        with probability weight_k (the level of the detector's run if the model has one per run).
+        """
+        model, run = self.outage_model(component_name)
+        if model is None:
+            return None
+        level = model["intercept"].get(run, model["intercept"]["pooled"])
+        k = self.rng.choice(len(model["weights"]), p=model["weights"])
+        y = level + model["slope"] * (mag - 6.0) + model["offsets"][k] + model["sigmas"][k] * self.rng.standard_normal()
+        return float(np.exp(y))
 
     def _phase_table(self, mag):
         """Phase bin edges and bin probabilities for an event of magnitude mag."""

@@ -1,0 +1,91 @@
+{
+ "detectors": {
+  "H1": {
+   "intercept": {
+    "pooled": 1.0105002964838108
+   },
+   "slope": 0.4901221755904211,
+   "offsets": [
+    0.0,
+    0.7921022214369914
+   ],
+   "sigmas": [
+    0.44880145482616574,
+    1.2721160225320414
+   ],
+   "weights": [
+    0.8482067951791697,
+    0.1517932048208301
+   ],
+   "n": 165,
+   "per_run": false
+  },
+  "L1": {
+   "intercept": {
+    "o1": 1.2574469307513727,
+    "o2": 0.9279517209228034,
+    "o3a": 0.6416058831642045,
+    "o3b": 0.7037746822242015,
+    "o4a": 0.7861652034152264,
+    "o4b": 0.8031665008423454,
+    "pooled": 0.8281773401861957
+   },
+   "slope": 0.6861252037380561,
+   "offsets": [
+    0.0,
+    0.47692776574836737
+   ],
+   "sigmas": [
+    0.3282324361263404,
+    1.0354550310370114
+   ],
+   "weights": [
+    0.6359760229083631,
+    0.364023977091637
+   ],
+   "n": 323,
+   "per_run": true
+  },
+  "V1": {
+   "intercept": {
+    "pooled": 0.09747793761683336
+   },
+   "slope": 0.8524811351895601,
+   "offsets": [
+    0.0
+   ],
+   "sigmas": [
+    0.6855822758162136
+   ],
+   "weights": [
+    1.0
+   ],
+   "n": 67,
+   "per_run": false
+  }
+ },
+ "pooled": {
+  "intercept": {
+   "pooled": 1.1969445870534523
+  },
+  "slope": 0.529163353825424,
+  "offsets": [
+   0.0,
+   -0.3398830200450103
+  ],
+  "sigmas": [
+   1.1814968953645504,
+   0.44515988274624846
+  ],
+  "weights": [
+   0.31795273875334307,
+   0.6820472612466569
+  ],
+  "n": 555,
+  "per_run": false
+ },
+ "loss_correlation": 0.5544518107929635,
+ "length_correlation_fitted": 0.09313464290277969,
+ "loss_probability_min": 0.5,
+ "notes": "Fitted earthquake-outage model (eq_outage_fit.py): ln(hours) of an earthquake outage = level (per run where BIC prefers it, else pooled) + slope (M - 6) + a mixture of K normals (K by BIC); Gaussian-copula correlation between the detectors of one event of the earthquake-induced losses (loss_correlation). O1-O4b, gaps under 15 min bridged, decided outages excluded. The length correlation between sites (length_correlation_fitted) is not significant and is not used."
+}

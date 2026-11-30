@@ -90,8 +90,6 @@ def load_template(name):
         "posterior": pd.read_csv(FIT_DIR / meta["file"]),
         # Empirical tails of the durations, in hours (optional)
         "tails": meta.get("tails", {}),
-        # Observed earthquake outages of the run, {"hours": [...], "magnitudes": [...]} (optional)
-        "earthquake_outages": meta.get("earthquake_outages"),
     }
 
 
@@ -181,6 +179,11 @@ class NetworkGenerator:
     earthquake_response : dict or None, optional
         Detector name -> (a, b_mag, c_logdist) for MagnitudeDependentTeleseismicActivity;
         required for detectors without a default response (anything but H1, L1, V1).
+    earthquake_outage_model : dict or None, optional
+        A fitted earthquake-outage model replacing data/earthquake_outage_model.json (outage
+        lengths and the loss correlation between sites; e.g. one fitted on part of a run). The
+        lengths of a detector on its own template use its model at that run's level; one on
+        another's template (e.g. "E1": "o4a_L1") uses that detector's model at that run's level.
     earthquake_rate_per_day : float or None, optional
         Rate of catalog events; by default the number of events over the catalog's span
         (5.84 per day for the bundled 2025 M>=5 catalog).
@@ -264,6 +267,7 @@ class NetworkGenerator:
         coordinates=None,
         earthquakes=True,
         earthquake_response=None,
+        earthquake_outage_model=None,
         earthquake_rate_per_day=None,
         earthquake_catalog=None,
         maintenance=True,
@@ -319,10 +323,11 @@ class NetworkGenerator:
         disturbances, disturbed = {}, {}
         if earthquakes:
             kwargs = {"response": earthquake_response}
-            # Earthquake outages from each detector's own template run (see the earthquake model)
-            samples = {name: t["earthquake_outages"] for name, t in self.templates.items() if t.get("earthquake_outages")}
-            if samples:
-                kwargs["outage_samples"] = samples
+            if earthquake_outage_model is not None:
+                kwargs["outage_table"] = earthquake_outage_model
+            # Earthquake-outage lengths: the fitted model of each template's detector, at its run's level
+            kwargs["outage_roles"] = {name: (template.rsplit("_", 1)[1], template.rsplit("_", 1)[0])
+                                      for name, template in templates.items() if "_" in template}
             if earthquake_catalog is not None:
                 kwargs["catalog_path"] = earthquake_catalog
             disturbances["earthquakes"] = functools.partial(MagnitudeDependentTeleseismicActivity, **kwargs)

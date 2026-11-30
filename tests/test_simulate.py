@@ -206,7 +206,7 @@ def test_earthquake_site_copula():
     results = {}
     for rho in (0.0, 1.0):
         eq = MagnitudeDependentTeleseismicActivity(
-            nmax=10, random_seed=21, sites={"E1": "EMR", "E2": "EMR"}, site_correlation=rho,
+            nmax=10, random_seed=21, sites={"E1": "EMR", "E2": "EMR"}, site_correlation=rho, loss_correlation=0.0,
             response={"E1": (0.0, 3.0, -5.0), "E2": (0.0, 3.0, -5.0)},
         )
         eq.wave_speed_km_per_dt = 3.5 * 86400
@@ -455,31 +455,43 @@ def test_loss_intervals_only_act_while_up():
     assert EQ.extends_outages is False and getattr(SharedOutages, "extends_outages", True) is True
 
 
-def test_earthquake_outages_from_observed_lengths():
+def test_earthquake_outage_lengths_from_fitted_model():
     from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
-    table = {"H1": [[1.0] * 10, [2.0] * 10, [3.0] * 10, [4.0] * 10], "L1": [[10.0] * 2, [], [], []]}
-    eq = EQ(nmax=10, random_seed=3, response={"H1": (20.0, 0.0, 0.0), "L1": (20.0, 0.0, 0.0), "X1": (20.0, 0.0, 0.0)},
-            outage_hours=table)
-    eq.dt = 60.0 / 86400  # one-minute steps
-    assert eq.sample_outage_hours(6.7, "H1") == 3.0
-    # A sparse bin is widened with its neighbors; an unknown detector uses all detectors pooled
-    assert eq.sample_outage_hours(5.5, "L1") == 10.0  # only L1 values exist for L1, whatever the bin
-    assert eq.sample_outage_hours(7.5, "X1") in (4.0, 10.0)
-    d = eq.event_effects({"H1": (46.455, -119.408)})
-    delay, hold, restart = d["H1"]
-    assert restart == _UP and hold in (60, 120, 180, 240)
+    model = {"intercept": {"pooled": np.log(2.0), "o4a": np.log(4.0)}, "slope": 0.5, "offsets": [0.0, 1.0],
+             "sigmas": [0.3, 0.6], "weights": [0.8, 0.2], "per_run": True}
+    eq = EQ(nmax=10, random_seed=3, outage_models={"X1": model}, response={"X1": (20.0, 0.0, 0.0)})
+    x = np.log([eq.sample_outage_hours(7.0, "X1") for _ in range(20000)])
+    # A model given directly uses its pooled level: mean ln h = ln 2 + 0.5 + 0.2 * 1.0
+    assert np.mean(x) == pytest.approx(np.log(2.0) + 0.5 + 0.2, abs=0.02)
+    assert np.std(x) == pytest.approx(np.sqrt(0.8 * 0.09 + 0.2 * 0.36 + 0.16), abs=0.02)
+    # A detector on another's template: that detector's shipped model at the template run's level
+    eq2 = EQ(nmax=10, random_seed=4, outage_roles={"E1": ("L1", "o1"), "E2": ("L1", "o3a")})
+    m1 = np.median([eq2.sample_outage_hours(6.0, "E1") for _ in range(4000)])
+    m2 = np.median([eq2.sample_outage_hours(6.0, "E2") for _ in range(4000)])
+    assert m1 > m2   # L1 earthquake outages were longer in O1 than in O3a
+    d = eq.event_effects({"X1": (46.455, -119.408)})
+    delay, hold, restart = d["X1"]
+    assert restart == _UP and hold >= 1
 
 
-def test_earthquake_outages_from_run_samples_and_threshold():
+def test_earthquake_losses_correlated_across_sites():
     from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
-    samples = {"H1": {"hours": [1, 2, 3, 4, 5, 6, 7, 8], "magnitudes": [5.0, 5.2, 5.4, 5.6, 6.5, 6.7, 6.9, 7.1]}}
-    eq = EQ(nmax=10, random_seed=4, outage_samples=samples)
-    # The 5 outages closest in magnitude to M7.0 are those of M6.5-7.1 and M5.6
-    assert {eq.sample_outage_hours(7.0, "H1") for _ in range(200)} == {4.0, 5.0, 6.0, 7.0, 8.0}
-    # A weak event (loss probability below the threshold) gives an ordinary relock
-    eq2 = EQ(nmax=10, random_seed=5, response={"H1": (-0.5, 0.0, 0.0)}, outage_samples=samples)  # p ~ 0.38
-    eq2.dt = 60.0 / 86400
-    effects = [eq2.event_effects({"H1": (46.455, -119.408)}) for _ in range(300)]
+    resp = {"H1": (0.0, 0.0, 0.0), "L1": (0.0, 0.0, 0.0)}   # p = 0.5 each
+    for rho, lo, hi in ((0.0, 0.23, 0.27), (0.6, 0.33, 0.38)):
+        eq = EQ(nmax=10, random_seed=5, response=resp, loss_correlation=rho)
+        u = [eq._uniforms(["H1", "L1"]) for _ in range(20000)]
+        both = np.mean([(a["H1"] < 0.5) and (a["L1"] < 0.5) for a in u])
+        # P(both) = 1/4 + arcsin(rho) / (2 pi): 0.25 and 0.352
+        assert lo < both < hi
+    eq = EQ(nmax=10, random_seed=6)
+    assert eq.loss_correlation == pytest.approx(EQ._load_outage_model()["loss_correlation"])
+
+
+def test_weak_earthquake_gives_ordinary_relock():
+    from duty_cycle.simulate_external import MagnitudeDependentTeleseismicActivity as EQ
+    eq = EQ(nmax=10, random_seed=5, response={"H1": (-0.5, 0.0, 0.0)})  # p ~ 0.38, below the 0.5 threshold
+    eq.dt = 60.0 / 86400
+    effects = [eq.event_effects({"H1": (46.455, -119.408)}) for _ in range(300)]
     assert any("H1" in d for d in effects) and all(not isinstance(d.get("H1", 0), tuple) for d in effects)
 
 
