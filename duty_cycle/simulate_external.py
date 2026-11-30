@@ -475,35 +475,70 @@ class ScheduledMaintenance(ScheduledDowntime):
     """
     Weekly scheduled downtime at fixed local times, e.g. the Tuesday maintenance at LIGO.
 
-    Every week, at the scheduled local time of each site, the detector is forced DOWN for
-    an outage whose length (scheduled maintenance plus relocking) is drawn from a
-    lognormal distribution; a fresh UP segment starts when it ends. The schedule needs an
-    absolute start time: set start_gps (GPS time of step 0) and time_unit_seconds (the
-    length of one unit of the simulation duration, by default a day) before simulating.
+    Every week, at the scheduled local time of each site, the detector is forced DOWN for an
+    outage (scheduled maintenance plus relocking); a fresh UP segment starts when it ends. The
+    schedule needs an absolute start time: set start_gps (GPS time of step 0) and
+    time_unit_seconds (the length of one unit of the simulation duration, by default a day)
+    before simulating.
 
-    The defaults were measured from the O3a, O3b and O4a timelines: outages starting
-    within (-1.5, +1) h of the scheduled time on Tuesdays, which occur almost every week.
-    lognormal_mu and lognormal_sigma describe the outage length in hours, from the
-    scheduled start.
-
-    A schedule entry may instead give "lengths_hours", a list of observed outage lengths
-    (from the scheduled start until the detector is UP again) to resample from, which keeps
-    the rare multi-day outages that start with a maintenance; and "skip_probability", the
-    fraction of weeks without maintenance. Entries with the same "site" share their drawn
-    windows (collocated detectors are maintained together), and "restart" ("up" by
-    default, or "down") is the state when the window ends.
+    The default entries carry a fitted model (data/maintenance_model.json, fitted to O1-O4b
+    outages that began within (-1.5, +1) h of the scheduled time): "skip_probability" (weeks
+    without maintenance), "start_offset_h" ([mean, sd] of a normal offset of the outage start from
+    the scheduled time) and "duration_ln_h" (ln hours of the outage from its start until UP again:
+    a mixture of normals, {"intercept": {"pooled": ..., run: ...}, "offsets", "sigmas",
+    "weights", "per_run"}); "run" picks the level of that run where the model has one per run.
+    An entry may instead give "lognormal_mu" and "lognormal_sigma" (ln hours from the scheduled
+    start). Nothing is resampled from observed outages. Entries with the same "site" share their
+    drawn windows (collocated detectors are maintained together), and "restart" ("up" by default,
+    or "down") is the state when the window ends.
     """
+    _model = None
     default_schedule = {
-        "H1": dict(timezone="America/Los_Angeles", weekday=1, hour=7.75, lognormal_mu=2.106, lognormal_sigma=0.252),
-        "L1": dict(timezone="America/Chicago", weekday=1, hour=9.0, lognormal_mu=1.903, lognormal_sigma=0.395),
-        "V1": dict(timezone="Europe/Rome", weekday=1, hour=7.25, lognormal_mu=1.941, lognormal_sigma=0.468),
+        "H1": dict(timezone="America/Los_Angeles", weekday=1, hour=7.75),
+        "L1": dict(timezone="America/Chicago", weekday=1, hour=9.0),
+        "V1": dict(timezone="Europe/Rome", weekday=1, hour=7.25),
     }
+
+    @classmethod
+    def fitted_model(cls):
+        if cls._model is None:
+            import json
+            import pathlib
+            path = pathlib.Path(__file__).resolve().parent / "data" / "maintenance_model.json"
+            cls._model = json.load(open(path))["detectors"] if path.exists() else {}
+        return cls._model
+
+    @classmethod
+    def default_entry(cls, detector, run=None):
+        """The default schedule entry of a detector with its fitted model (at run's level)."""
+        entry = dict(cls.default_schedule[detector])
+        entry.update(cls.fitted_model().get(detector, {}))
+        if run is not None:
+            entry["run"] = run
+        return entry
 
     def __init__(self, nmax, schedule=None, **kwargs):
         super().__init__(nmax, **kwargs)
-        self.schedule = dict(self.default_schedule)
+        self.schedule = {d: self.default_entry(d) for d in self.default_schedule}
         if schedule is not None:
             self.schedule.update(schedule)
+        for name, entry in self.schedule.items():
+            if entry is not None and "lengths_hours" in entry:
+                raise ValueError(f"Maintenance of {name}: observed lengths ('lengths_hours') are no longer resampled; "
+                                 "give a fitted model ('duration_ln_h') or 'lognormal_mu' and 'lognormal_sigma'")
+
+    def _draw(self, s, starts_gps):
+        """(start times, lengths [s]) of one detector's weekly outages from the schedule's starts."""
+        n = len(starts_gps)
+        if "duration_ln_h" in s:
+            m = s["duration_ln_h"]
+            run = s.get("run") if m.get("per_run") else "pooled"
+            level = m["intercept"].get(run, m["intercept"]["pooled"])
+            k = self.rng.choice(len(m["weights"]), size=n, p=m["weights"])
+            y = level + np.asarray(m["offsets"])[k] + np.asarray(m["sigmas"])[k] * self.rng.standard_normal(n)
+            mu, sd = s.get("start_offset_h", (0.0, 0.0))
+            return starts_gps + 3600 * (mu + sd * self.rng.standard_normal(n)), 3600 * np.exp(y)
+        return starts_gps, 3600 * np.exp(s["lognormal_mu"] + s["lognormal_sigma"] * self.rng.standard_normal(n))
 
     def forced_intervals(self, component_names):
         """
@@ -536,10 +571,7 @@ class ScheduledMaintenance(ScheduledDowntime):
             else:
                 # Include a window that started up to a day before step 0 and may still be running
                 starts_gps = weekly_local_times_gps(s["timezone"], s["weekday"], s["hour"], self.start_gps - 86400, gps_end)
-                if s.get("lengths_hours") is not None:
-                    lengths_s = 3600 * self.rng.choice(np.asarray(s["lengths_hours"], dtype=float), size=len(starts_gps))
-                else:
-                    lengths_s = 3600 * np.exp(s["lognormal_mu"] + s["lognormal_sigma"] * self.rng.standard_normal(len(starts_gps)))
+                starts_gps, lengths_s = self._draw(s, starts_gps)
                 skip = self.rng.random(len(starts_gps)) < s.get("skip_probability", 0.0)
                 starts_gps, lengths_s = starts_gps[~skip], lengths_s[~skip]
                 if site is not None:
@@ -547,8 +579,8 @@ class ScheduledMaintenance(ScheduledDowntime):
             restart = {"up": _UP, "down": _DOWN}[s.get("restart", "up")]
             start_steps = np.floor((starts_gps - self.start_gps) / step_seconds).astype(np.int64)
             end_steps = np.ceil((starts_gps + lengths_s - self.start_gps) / step_seconds).astype(np.int64)
-            # By default the measured outage lengths include relocking, so the detector is UP when
-            # they end; with restart "down" (e.g. a window shared by a site) it relocks afterwards
+            # The outage lengths include relocking, so the detector is UP when they end; with
+            # restart "down" (e.g. a window shared by a site) it relocks afterwards
             intervals[name] = [
                 (max(int(a), 0), min(int(b), self.nmax), restart)
                 for a, b in zip(start_steps, end_steps) if b > 0 and a < self.nmax

@@ -1,0 +1,86 @@
+{
+ "detectors": {
+  "H1": {
+   "skip_probability": 0.0423728813559322,
+   "start_offset_h": [
+    -0.17879547689282202,
+    0.45669105016313694
+   ],
+   "duration_ln_h": {
+    "intercept": {
+     "pooled": 1.5524630504396708
+    },
+    "offsets": [
+     0.0,
+     0.6658504352495691
+    ],
+    "sigmas": [
+     1.7552256867038678,
+     0.293264148581687
+    ],
+    "weights": [
+     0.0751694743546877,
+     0.9248305256453123
+    ],
+    "n": 113,
+    "per_run": false
+   },
+   "n_weeks_observing": 118
+  },
+  "L1": {
+   "skip_probability": 0.06474820143884896,
+   "start_offset_h": [
+    -0.287559829059829,
+    0.4506770257714336
+   ],
+   "duration_ln_h": {
+    "intercept": {
+     "pooled": 2.4255277675271487
+    },
+    "offsets": [
+     0.0,
+     -0.4416689158830827
+    ],
+    "sigmas": [
+     1.3123345452211395,
+     0.25949268450384944
+    ],
+    "weights": [
+     0.11219060401316469,
+     0.8878093959868352
+    ],
+    "n": 130,
+    "per_run": false
+   },
+   "n_weeks_observing": 139
+  },
+  "V1": {
+   "skip_probability": 0.04938271604938271,
+   "start_offset_h": [
+    0.16140331890331894,
+    0.6362892840701425
+   ],
+   "duration_ln_h": {
+    "intercept": {
+     "pooled": 1.5839825062879467
+    },
+    "offsets": [
+     0.0,
+     0.5069525206260148
+    ],
+    "sigmas": [
+     1.7253155825819908,
+     0.4086209825115624
+    ],
+    "weights": [
+     0.11442081709289986,
+     0.8855791829071001
+    ],
+    "n": 77,
+    "per_run": false
+   },
+   "n_weeks_observing": 81
+  }
+ },
+ "notes": "Fitted weekly-maintenance model (maint_fit.py) from O1-O4b, gaps under 15 min bridged: skip probability, start offset from the scheduled time (normal, h), duration from the outage start until observing again (ln hours: mixture of K normals, level per run where BIC prefers it; intercept values are ln hours)."
+}

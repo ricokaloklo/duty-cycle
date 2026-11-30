@@ -184,7 +184,10 @@ def test_scheduled_maintenance_in_network():
     nmax = 28 * 24 * 60  # four weeks at one-minute steps, time unit = day
     net = IndependentUpDownSegmentsNetworkSimulator(nmax=nmax, duration=28.0, truncate_output=False, random_seed=17)
     net.initialize_network(components={"H1": WeibullVLMC}, components_coords=detector_coordinates)
-    net.initialize_disturbances(disturbances={"maint": ScheduledMaintenance}, disturbed_components={"maint": ["H1"]})
+    import functools
+    fixed = dict(timezone="America/Los_Angeles", weekday=1, hour=7.75, lognormal_mu=np.log(8.0), lognormal_sigma=0.01)
+    net.initialize_disturbances(disturbances={"maint": functools.partial(ScheduledMaintenance, schedule={"H1": fixed})},
+                                disturbed_components={"maint": ["H1"]})
     net.disturbances["maint"].start_gps = 1368195220  # O4a start
     # Long locks and fast relocks, so that the maintenance dominates the downtime
     out = net.simulate_duty_cycle([100.0, 1.0, 0.0, 0.01, 1.0, 0.0])
@@ -197,6 +200,25 @@ def test_scheduled_maintenance_in_network():
     assert np.mean(h1 == _DOWN) < 0.1
     with pytest.raises(NotImplementedError):
         net.simulate_duty_cycle([100.0, 1.0, 0.0, 0.01, 1.0, 0.0], method="stepwise")
+
+
+def test_fitted_maintenance_model():
+    from duty_cycle.simulate_external import ScheduledMaintenance
+    from duty_cycle.utils import weekly_local_times_gps
+    m = ScheduledMaintenance(nmax=10, duration=1.0, random_seed=3)
+    entry = ScheduledMaintenance.default_entry("H1", "o4a")
+    assert entry["run"] == "o4a"
+    starts = weekly_local_times_gps("America/Los_Angeles", 1, 7.75, 1368195220, 1368195220 + 4000 * 7 * 86400.0)
+    t, length = m._draw(entry, starts)
+    dm = entry["duration_ln_h"]
+    level = dm["intercept"]["o4a"] if dm["per_run"] else dm["intercept"]["pooled"]
+    # Mean ln duration of the mixture at that level, start offsets as fitted
+    expected = level + np.dot(dm["weights"], dm["offsets"])
+    assert np.mean(np.log(length / 3600)) == pytest.approx(expected, abs=0.05)
+    assert np.mean((t - starts) / 3600) == pytest.approx(entry["start_offset_h"][0], abs=0.05)
+    assert 0.0 < entry["skip_probability"] < 0.2
+    with pytest.raises(ValueError):
+        ScheduledMaintenance(nmax=10, schedule={"H1": dict(timezone="UTC", weekday=1, hour=8.0, lengths_hours=[1.0])})
 
 
 def test_from_up_segments_censor_windows_keep_down():

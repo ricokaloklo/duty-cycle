@@ -194,10 +194,12 @@ class NetworkGenerator:
     maintenance : bool, optional
         Include scheduled weekly maintenance. By default True.
     maintenance_schedule : dict or None, optional
-        Detector name -> dict(timezone, weekday, hour, lognormal_mu, lognormal_sigma) or with
-        lengths_hours (observed outage lengths to resample) and skip_probability, for detectors
-        without a default schedule; a detector mapped to None has no maintenance. A detector
-        using its own template (e.g. "H1": "o4a_H1") resamples that run's observed outages.
+        Detector name -> dict(timezone, weekday, hour, and either a fitted model (skip_probability,
+        start_offset_h, duration_ln_h; see simulate_external.ScheduledMaintenance) or
+        lognormal_mu and lognormal_sigma), for detectors without a default schedule or to replace
+        one; a detector mapped to None has no maintenance. H1, L1 and V1 use their fitted models
+        (data/maintenance_model.json), at their template run's level when running on their own
+        template (e.g. "H1": "o4a_H1").
     planned_breaks : str, list of dict or None, optional
         Planned breaks (detectors held DOWN over known intervals): the name of a past run
         (e.g. "o2") for its known breaks, or a list of breaks as described in
@@ -332,12 +334,13 @@ class NetworkGenerator:
                 kwargs["catalog_path"] = earthquake_catalog
             disturbances["earthquakes"] = functools.partial(MagnitudeDependentTeleseismicActivity, **kwargs)
             disturbed["earthquakes"] = self.detectors
-        schedule = {name: dict(entry) for name, entry in ScheduledMaintenance.default_schedule.items()}
-        # A detector running on its own template resamples that run's observed maintenance outages
-        observed = json.load(open(FIT_DIR / "maintenance.json")) if (FIT_DIR / "maintenance.json").exists() else {}
-        for name, template in templates.items():
-            if template.endswith(f"_{name}") and template in observed and name in schedule:
-                schedule[name].update(observed[template])
+        # Maintenance: the fitted model of each detector, at its template run's level when the
+        # detector runs on its own template
+        schedule = {}
+        for name in ScheduledMaintenance.default_schedule:
+            template = templates.get(name, "")
+            run = template.rsplit("_", 1)[0] if template.endswith(f"_{name}") else None
+            schedule[name] = ScheduledMaintenance.default_entry(name, run)
         if maintenance_schedule is not None:
             schedule.update(maintenance_schedule)
         maintained = [d for d in self.detectors if schedule.get(d) is not None]
