@@ -264,3 +264,10 @@ def test_work_hours_clock(fake_templates):
     with pytest.raises(ValueError, match="no value"):
         generate.NetworkGenerator({"H1": "fake_X1"}, **kwargs, work_hours={"H1": {}}).sample(seed=1)
     assert len(gen.sample_segments(seed=1, work_hours={"H1": {"down_work": 1.0}})["H1"]) > 0
+
+
+def test_earthquake_catalog_by_run_name(fake_templates):
+    gen = generate.NetworkGenerator({"H1": "fake_X1"}, start_gps=1396796418, duration_days=10, maintenance=False,
+                                    earthquake_catalog="o4b")
+    path = generate.CATALOG_DIR / "o4b_M5.csv"
+    assert gen.earthquake_rate_per_day == pytest.approx(generate._catalog_rate_per_day(str(path)))

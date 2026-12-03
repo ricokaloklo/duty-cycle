@@ -57,6 +57,7 @@ from .schedule import (
 from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates, load_planned_breaks
 
 FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
+CATALOG_DIR = pathlib.Path(__file__).resolve().parent / "data" / "earthquake_catalogs"
 # M>=5 events per day in the bundled 2025 USGS catalog
 DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
 # Lock losses of different detectors within 10 min of each other occur well beyond chance in
@@ -200,8 +201,9 @@ class NetworkGenerator:
         (5.84 per day for the bundled 2025 M>=5 catalog).
     earthquake_catalog : str or None, optional
         Path to a USGS CSV catalog (columns time, latitude, longitude, mag) to draw events
-        from, e.g. the catalog of a past run for faithful instances of it; by default the
-        bundled 2025 M>=5 catalog.
+        from, or the name of a past run (e.g. "o4b") for its shipped M>=5 catalog
+        (data/earthquake_catalogs), for faithful instances of it; by default the bundled 2025
+        M>=5 catalog.
     maintenance : bool, optional
         Include scheduled weekly maintenance. By default True.
     maintenance_schedule : dict or None, optional
@@ -307,6 +309,9 @@ class NetworkGenerator:
         self.coordinates = dict(detector_coordinates)
         if coordinates is not None:
             self.coordinates.update(coordinates)
+        if earthquake_catalog is not None and not os.path.exists(earthquake_catalog) \
+                and (CATALOG_DIR / f"{earthquake_catalog.lower()}_M5.csv").exists():
+            earthquake_catalog = str(CATALOG_DIR / f"{earthquake_catalog.lower()}_M5.csv")
         if earthquake_rate_per_day is None:
             earthquake_rate_per_day = (
                 DEFAULT_EARTHQUAKE_RATE_PER_DAY if earthquake_catalog is None
