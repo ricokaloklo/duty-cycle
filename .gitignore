@@ -4,3 +4,4 @@ sbi-logs/
 *.pkl
 *.pkl.gz
 .ipynb_checkpoints/
+docs/_build/
