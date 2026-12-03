@@ -1,3 +1,17 @@
+"""
+Single-detector simulators of UP/DOWN state time series.
+
+A simulator covers nmax time steps of length dt = duration / nmax (in whatever time unit its
+parameters use; the generator works in days). Segments of UP and DOWN states alternate, and their
+lengths are drawn independently (IndependentUpDownSegments): either step by step from the
+per-step transition probabilities (the reference implementation) or, much faster and from the same
+distribution, as whole segments.
+
+- MemorylessMarkovChain: constant per-step transition probabilities (geometric lengths);
+- WeibullVLMC: shifted Weibull durations per state;
+- WeibullMixtureVLMC: mixtures of shifted Weibull durations per state, optionally with a fitted
+  tail for the rare longest segments (the model of the shipped templates).
+"""
 import numpy as np
 
 from . import _UP, _DOWN, _UNDEF
@@ -23,6 +37,12 @@ def _sample_below(dist, upper, size, rng, max_rounds=100):
     raise RuntimeError("could not sample below the tail threshold; is the threshold too low?")
 
 class Simulator:
+    """
+    Base class of the simulators: time grid, random number generator and parameters.
+
+    Subclasses set param_names and param_labels (one name and LaTeX label per parameter, in
+    the order of the parameter vectors they take) and implement simulate_duty_cycle.
+    """
     param_names = []
     param_labels = []
     truncate_output: bool = True
@@ -57,10 +77,12 @@ class Simulator:
 
     @property
     def duration(self):
+        """Total duration covered by the nmax time steps (nmax * dt)."""
         return self.dt * self.nmax
 
     @property
     def rng(self):
+        """The np.random.Generator this simulator draws from."""
         # Objects pickled before the generator was introduced do not have _rng
         if getattr(self, "_rng", None) is None:
             self._rng = np.random.default_rng()
@@ -68,6 +90,7 @@ class Simulator:
 
     @rng.setter
     def rng(self, value):
+        """Set the generator (see set_rng to seed one)."""
         self._rng = value
 
     def set_rng(self, seed_or_rng=None):
@@ -119,6 +142,7 @@ class Simulator:
         raise NotImplementedError
 
     def simulate_state_time_series(self, *args, **kwargs):
+        """Alias of simulate_duty_cycle."""
         return self.simulate_duty_cycle(*args, **kwargs)
 
     def simulate_cont_up_down_times(self, simulation_params, nsample=1000):
@@ -160,7 +184,55 @@ class IndependentUpDownSegments(Simulator):
     distribution of segment lengths in steps (sample_segment_lengths, used by the
     much faster segment-wise simulation). A segment started at step i has length L
     when the state first changes at step i+L.
+
+    Subclasses implement transition_prob_utd and transition_prob_dtu (the probability of leaving
+    the UP or DOWN state at step idx, for a segment that started at idx_lastchange),
+    sample_segment_lengths, and _check_params (validation of self.params before a simulation).
     """
+    def realize_cont_up_timescale(self):
+        """Per-segment timescale drawn when an UP segment starts, for models that need one (none
+        of the models here: NaN)."""
+        return np.nan
+
+    def realize_cont_down_timescale(self):
+        """Per-segment timescale drawn when a DOWN segment starts, for models that need one (none
+        of the models here: NaN)."""
+        return np.nan
+
+    def _check_params(self):
+        """Validate self.params before a simulation (raise on invalid values)."""
+
+    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None,
+                            cont_down_time=None, method="segment"):
+        """
+        Simulate the state time series of one detector.
+
+        Parameters
+        ----------
+        simulation_params : array-like
+            Parameter values in the order of param_names.
+        initial_state : int or None, optional
+            _UP or _DOWN at step 0; by default default_initial_state.
+        idx_lastchange : int, optional
+            First step of the segment under way at step 0 (0 or negative), to resume a
+            simulation; resuming always runs step by step.
+        cont_up_time, cont_down_time : float or None, optional
+            Timescale of the segment under way, for models that draw one per segment.
+        method : str, optional
+            "segment" (default) draws whole segments; "stepwise" runs the step-by-step
+            reference simulation.
+
+        Returns
+        -------
+        output : np.ndarray of int
+            State per step (truncated to the last change if truncate_output).
+        """
+        if initial_state is None:
+            initial_state = self.default_initial_state
+        self.params = self.unpack_params(simulation_params)
+        self._check_params()
+        return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)
+
     def sample_segment_lengths(self, state, size):
         """
         Draw lengths, in number of time steps, of segments in the given state.
@@ -188,6 +260,14 @@ class IndependentUpDownSegments(Simulator):
         cont_up_time,
         cont_down_time,
     ):
+        """
+        State at step idx given the state at idx - 1 (one step of the step-wise simulation).
+
+        Returns
+        -------
+        state, idx_lastchange, cont_up_time, cont_down_time
+            The new state and the updated bookkeeping of the segment under way.
+        """
         _state = _UNDEF
         # Draw a random number ~U(0,1)
         u = self.rng.random()
@@ -246,6 +326,7 @@ class IndependentUpDownSegments(Simulator):
         return np.maximum(np.round(lengths * scale), 1).astype(np.int64)
 
     def _truncate(self, output):
+        """Output cut at the last state change if truncate_output, else unchanged."""
         if self.truncate_output:
             # Truncate the output to the last UP/DN state change
             last_change_idx = np.where(np.diff(output) != 0)[0]
@@ -370,6 +451,7 @@ class IndependentUpDownSegments(Simulator):
         return self._truncate(output)
 
     def _dispatch_simulation(self, method, initial_state, idx_lastchange, cont_up_time, cont_down_time):
+        """Run the segment-wise simulation, or the step-wise one for method="stepwise" or a resumed segment."""
         assert method in ("segment", "stepwise"), "method must be 'segment' or 'stepwise'"
         resuming = idx_lastchange != 0 or cont_up_time is not None or cont_down_time is not None
         if method == "segment" and not resuming:
@@ -386,10 +468,12 @@ class MemorylessMarkovChain(IndependentUpDownSegments):
     Memoryless Markov chain simulation for duty cycles.
 
     The model is defined by two parameters:
-    - p_utd: Probability of transitioning from UP to DOWN in each time step.
-    - p_dtu: Probability of transitioning from DOWN to UP in each time step.
 
-    The transitions are memoryless, meaning the probability of transitioning does not depend on how long the system has been in the current state.
+    - p_utd: probability of transitioning from UP to DOWN in each time step;
+    - p_dtu: probability of transitioning from DOWN to UP in each time step.
+
+    The transitions are memoryless: the probability of transitioning does not depend on how long
+    the system has been in the current state, so segment lengths are geometric.
     """
     param_names = [
         "p_utd",
@@ -400,21 +484,16 @@ class MemorylessMarkovChain(IndependentUpDownSegments):
         r"$p_{\rm down\;to\;up}$",
     ]
 
-    # Define the functions needed for the simulation specifically for this model
-    def realize_cont_up_timescale(self):
-        return np.nan # Not used in this model
-
-    def realize_cont_down_timescale(self):
-        return np.nan # Not used in this model
-
     def transition_prob_utd(self, idx, idx_lastchange, dt, cont_up_time):
+        """Probability of leaving UP in a step: p_utd."""
         return self.params["p_utd"]
 
     def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
+        """Probability of leaving DOWN in a step: p_dtu."""
         return self.params["p_dtu"]
 
     def sample_segment_lengths(self, state, size):
-        # Constant per-step hazard p => geometric lengths on {1, 2, ...}
+        """Geometric segment lengths on {1, 2, ...} (constant per-step hazard)."""
         if state == _UP:
             p = self.transition_prob_utd(None, None, self.dt, None)
         else:
@@ -423,18 +502,12 @@ class MemorylessMarkovChain(IndependentUpDownSegments):
             return np.full(size, self.nmax + 1, dtype=np.int64)
         return self.rng.geometric(min(p, 1.0), size=size).astype(np.int64)
 
-    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
-        if initial_state is None:
-            initial_state = self.default_initial_state
-        self.params = self.unpack_params(simulation_params)
-
-        return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)
-
 class WeibullVLMC(IndependentUpDownSegments):
     """
-    Variable length Markov chain simulation for duty cycles that gives Weibull-distributed contiguous up and down times.
+    Variable-length Markov chain whose UP and DOWN durations follow shifted Weibull distributions.
 
     The model is defined by six parameters:
+
     - scale_up: Scale parameter for the Weibull distribution of contiguous up times.
     - shape_up: Shape parameter for the Weibull distribution of contiguous up times.
     - initial_deadtime_up: Initial dead time after transitioning to UP state during which no further transitions can occur.
@@ -467,14 +540,8 @@ class WeibullVLMC(IndependentUpDownSegments):
         r"$t_{\rm dead,down}$",
     ]
 
-    # Define the functions needed for the simulation specifically for this model
-    def realize_cont_up_timescale(self):
-        return np.nan # Not used in this model
-
-    def realize_cont_down_timescale(self):
-        return np.nan # Not used in this model
-
     def transition_prob_utd(self, idx, idx_lastchange, dt, cont_up_time):
+        """Probability of leaving UP at step idx: the discrete Weibull hazard of the segment's age."""
         n = idx - idx_lastchange
         t_dead = self.params["initial_deadtime_up"]
         lam = self.params["scale_up"]
@@ -484,6 +551,7 @@ class WeibullVLMC(IndependentUpDownSegments):
         return 1 - np.exp(-a**k + b**k)
 
     def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
+        """Probability of leaving DOWN at step idx: the discrete Weibull hazard of the segment's age."""
         n = idx - idx_lastchange
         t_dead = self.params["initial_deadtime_down"]
         lam = self.params["scale_down"]
@@ -503,25 +571,21 @@ class WeibullVLMC(IndependentUpDownSegments):
         )
 
     def sample_durations(self, state, size):
+        """Draw continuous durations (in the simulation time unit) of segments in the given state."""
         return self.duration_distribution(state).sample(size, self.rng)
 
     def sample_segment_lengths(self, state, size):
+        """Draw segment lengths in steps, L = max(1, ceil(X / dt))."""
         return _durations_to_lengths(self.sample_durations(state, size), self.dt, self.nmax)
 
-    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
-        if initial_state is None:
-            initial_state = self.default_initial_state
-        self.params = self.unpack_params(simulation_params)
-
-        # Sanity check
+    def _check_params(self):
+        """Positive scales and shapes, non-negative dead times."""
         assert self.params["scale_up"] > 0, "scale_up must be positive"
         assert self.params["shape_up"] > 0, "shape_up must be positive"
         assert self.params["initial_deadtime_up"] >= 0, "initial_deadtime_up must be non-negative"
         assert self.params["scale_down"] > 0, "scale_down must be positive"
         assert self.params["shape_down"] > 0, "shape_down must be positive"
         assert self.params["initial_deadtime_down"] >= 0, "initial_deadtime_down must be non-negative"
-
-        return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)
 
 class WeibullMixtureVLMC(IndependentUpDownSegments):
     """
@@ -549,6 +613,18 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
     time unit. Tails only affect the segment-wise simulation, not the transition probabilities.
     """
     def __init__(self, nmax, ncomponents_up=2, ncomponents_down=2, tails=None, **kwargs):
+        """
+        Parameters
+        ----------
+        nmax : int
+            Number of time steps.
+        ncomponents_up, ncomponents_down : int, optional
+            Number of Weibull components of the UP and DOWN durations.
+        tails : dict or None, optional
+            Fitted tails, see the class docstring.
+        **kwargs
+            Passed to Simulator (random_seed, truncate_output, duration).
+        """
         super().__init__(nmax, **kwargs)
         self.tails = dict(tails) if tails is not None else {}
         for state, tail in self.tails.items():
@@ -567,6 +643,7 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
 
     @staticmethod
     def _state_param_names(state, ncomp):
+        """Parameter names and LaTeX labels of one state with ncomp components."""
         names = [f"scale_{state}", f"shape_{state}_1"]
         labels = [rf"$\lambda_{{\rm {state},1}}$", rf"$k_{{\rm {state},1}}$"]
         for i in range(2, ncomp + 1):
@@ -579,12 +656,6 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
         names.append(f"initial_deadtime_{state}")
         labels.append(rf"$t_{{\rm dead,{state}}}$")
         return names, labels
-
-    def realize_cont_up_timescale(self):
-        return np.nan # Not used in this model
-
-    def realize_cont_down_timescale(self):
-        return np.nan # Not used in this model
 
     def duration_distribution(self, state):
         """The continuous distribution of segment durations in the given state."""
@@ -604,7 +675,7 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
         return ShiftedWeibullMixture(weights, scales, shapes, p[f"initial_deadtime_{s}"])
 
     def sample_durations(self, state, size):
-        """Draw continuous durations, using the empirical tail if one is set for this state."""
+        """Draw continuous durations, from the fitted tail with its probability if one is set for this state."""
         dist = self.duration_distribution(state)
         tail = self.tails.get("up" if state == _UP else "down")
         if tail is None:
@@ -616,31 +687,31 @@ class WeibullMixtureVLMC(IndependentUpDownSegments):
         v = self.rng.random(in_tail.sum())
         xi, sc = g["shape"], g["scale"]
         out[in_tail] = u + (sc * np.expm1(-xi * np.log1p(-v)) / xi if abs(xi) > 1e-9 else -sc * np.log1p(-v))
-        # The body: the mixture conditioned on <= u, by inverse-CDF sampling on [0, F(u)]
+        # The body: the mixture conditioned on <= u (rejection sampling)
         nbody = size - in_tail.sum()
         if nbody > 0:
             out[~in_tail] = _sample_below(dist, u, nbody, self.rng)
         return out
 
     def sample_segment_lengths(self, state, size):
+        """Draw segment lengths in steps, L = max(1, ceil(X / dt))."""
         return _durations_to_lengths(self.sample_durations(state, size), self.dt, self.nmax)
 
     def _hazard(self, state, n, dt):
+        """Probability that a segment of the given state ends in its n-th step, given it lasted n - 1."""
         dist = self.duration_distribution(state)
         a, b = dist.logsf((n - 1) * dt), dist.logsf(n * dt)
         return -np.expm1(b - a) if np.isfinite(a) else 1.0
 
     def transition_prob_utd(self, idx, idx_lastchange, dt, cont_up_time):
+        """Probability of leaving UP at step idx (the hazard of the mixture; tails not included)."""
         return self._hazard(_UP, idx - idx_lastchange, dt)
 
     def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
+        """Probability of leaving DOWN at step idx (the hazard of the mixture; tails not included)."""
         return self._hazard(_DOWN, idx - idx_lastchange, dt)
 
-    def simulate_duty_cycle(self, simulation_params, initial_state=None, idx_lastchange=0, cont_up_time=None, cont_down_time=None, method="segment"):
-        if initial_state is None:
-            initial_state = self.default_initial_state
-        self.params = self.unpack_params(simulation_params)
-        # Validate the parameters
+    def _check_params(self):
+        """Valid mixtures in both states (ordered scales, weight fractions in [0, 1])."""
         self.duration_distribution(_UP)
         self.duration_distribution(_DOWN)
-        return self._dispatch_simulation(method, initial_state, idx_lastchange, cont_up_time, cont_down_time)

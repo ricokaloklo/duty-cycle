@@ -1,3 +1,13 @@
+"""
+Networks of detectors (components) subject to external processes (disturbances).
+
+A network simulator holds one single-detector simulator per detector and one per disturbance
+(earthquakes, maintenance, planned breaks, scheduled exits, shared outages, conditions, ...), and
+simulates them together on a common time grid. Disturbances act on the detectors they cover:
+forced lock losses, outages of their own length, scheduled intervals held DOWN, or (conditions)
+duration multipliers. The parameter vector of the network concatenates those of its members,
+each name suffixed with sep_char and the member's name (e.g. "scale_up^H1").
+"""
 import numpy as np
 
 from . import _UP, _DOWN, _UNDEF
@@ -5,23 +15,32 @@ from .simulate import Simulator
 from .simulate_external import GlobalExternalDisturbance, ScheduledDowntime, WeibullCondition, joint_condition_factors
 
 class NetworkSimulator(Simulator):
+    """
+    Base class of network simulators: the members (components and disturbances) and their
+    parameters. Subclasses implement simulate_duty_cycle.
+    """
     sep_char: str = '^'
 
     @staticmethod
     def _get_full_param_name(param_name, component_name, sep_char):
+        """Network-level name of a member's parameter, e.g. "scale_up^H1"."""
         return f"{param_name}{sep_char}{component_name}"
 
     @staticmethod
     def _get_full_param_label(param_label, component_name, sep_char):
+        """Network-level LaTeX label of a member's parameter (the member's name as a superscript)."""
         return param_label[:-1] + f"^{{\\rm {component_name}}}" + param_label[-1]
 
     def register_params(self, simulator_dict):
+        """Append the parameters of the given members ({name: simulator}) to the network's."""
         for name, component in simulator_dict.items():
             for param_name, param_label in zip(component.param_names, component.param_labels):
                 self.param_names.append(self._get_full_param_name(param_name, name, self.sep_char))
                 self.param_labels.append(self._get_full_param_label(param_label, name, self.sep_char))
 
     def __init__(self, **params):
+        """Keyword arguments as for Simulator (nmax, duration, random_seed, truncate_output); members
+        are added with initialize_network and initialize_disturbances."""
         super(NetworkSimulator, self).__init__(**params)
         self.param_names = []
         self.param_labels = []
@@ -123,6 +142,14 @@ class NetworkSimulator(Simulator):
         raise NotImplementedError
 
 class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
+    """
+    Network of IndependentUpDownSegments detectors coupled only through the disturbances.
+
+    The segment-wise simulation (the default) first draws the disturbances, then each detector's
+    segments subject to their forcing (_simulate_component_with_forcing). The step-wise reference
+    simulation supports forced losses only (no scheduled intervals, outages of their own length or
+    conditions).
+    """
     def _simulate_step_for_disturbances(
             self,
             output,
@@ -132,6 +159,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             cont_up_time_dict,
             cont_down_time_dict,
     ):
+        """Step idx of every disturbance, and the forced losses it sets in the detectors' output."""
         # Simulate each disturbance independently
         for name, disturbance in self.disturbances.items():
             output[name][idx], idx_lastchange_dict[name], cont_up_time_dict[name], cont_down_time_dict[name] = \
@@ -177,6 +205,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             cont_up_time_dict,
             cont_down_time_dict,
     ):
+        """Step idx of every detector: its own step, or the start of an outage forced at this step."""
         # If the current state is _UNDEF, then use the _simulate_step method
         for name, component in self.components.items():
             if output[name][idx] == _UNDEF:
@@ -216,6 +245,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
             cont_up_time_dict,
             cont_down_time_dict,
     ):
+        """Step-wise reference simulation of the network (dicts of per-member initial conditions)."""
         output = {
             name: np.ones(self.nmax, dtype=int)*_UNDEF for name in list(self.components.keys()) + list(self.disturbances.keys())
         }
@@ -226,7 +256,7 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                 initial_state_dict[name] = component.default_initial_state
             output[name][0] = initial_state_dict[name]
 
-            # Make a draw from the normal distribution if needed
+            # Draw the timescale of the first segment, for models that use one
             if initial_state_dict[name] == _UP:
                 if cont_up_time_dict[name] is None:
                     cont_up_time_dict[name] = component.realize_cont_up_timescale()
@@ -293,7 +323,6 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
                     for name in component_names
                 }
                 for idx in event_idxs:
-                    disturbance.current_step = idx  # e.g. for seasonally modulated events
                     effects = disturbance.event_effects(component_coords)
                     # Outages of their own length: those of disturbances with extends_outages = False
                     # (earthquakes) only happen to a locked detector, the others (shared outages) also
@@ -529,28 +558,12 @@ class IndependentUpDownSegmentsNetworkSimulator(NetworkSimulator):
         """
         self.unpack_params(simulation_params)
 
-        # Fill kwargs_dict for each component
-        kwargs_dict = {p: {} for p in ['initial_state_dict', 'idx_lastchange_dict', 'cont_up_time_dict', 'cont_down_time_dict']}
-        for name in list(self.components.keys()) + list(self.disturbances.keys()):
-            if isinstance(initial_state_dict, dict):
-                kwargs_dict['initial_state_dict'][name] = initial_state_dict[name]
-            else:
-                kwargs_dict['initial_state_dict'][name] = initial_state_dict
-
-            if isinstance(idx_lastchange_dict, dict):
-                kwargs_dict['idx_lastchange_dict'][name] = idx_lastchange_dict[name]
-            else:
-                kwargs_dict['idx_lastchange_dict'][name] = idx_lastchange_dict
-
-            if isinstance(cont_up_time_dict, dict):
-                kwargs_dict['cont_up_time_dict'][name] = cont_up_time_dict[name]
-            else:
-                kwargs_dict['cont_up_time_dict'][name] = cont_up_time_dict
-
-            if isinstance(cont_down_time_dict, dict):
-                kwargs_dict['cont_down_time_dict'][name] = cont_down_time_dict[name]
-            else:
-                kwargs_dict['cont_down_time_dict'][name] = cont_down_time_dict
+        # Each argument is either one value for every member or a dict with one per member
+        members = list(self.components) + list(self.disturbances)
+        given = {"initial_state_dict": initial_state_dict, "idx_lastchange_dict": idx_lastchange_dict,
+                 "cont_up_time_dict": cont_up_time_dict, "cont_down_time_dict": cont_down_time_dict}
+        kwargs_dict = {key: {name: (value[name] if isinstance(value, dict) else value) for name in members}
+                       for key, value in given.items()}
 
         assert method in ("segment", "stepwise"), "method must be 'segment' or 'stepwise'"
         resuming = (

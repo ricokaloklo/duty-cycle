@@ -253,6 +253,19 @@ class ConditionLikelihood:
         return np.concatenate(rows)[self.order]
 
     def __call__(self, p):
+        """
+        Log-likelihood of the timelines for the parameters p.
+
+        Parameters
+        ----------
+        p : dict
+            Parameter name -> value, the names of param_names.
+
+        Returns
+        -------
+        log_likelihood : float
+            -inf for parameters outside the model's domain.
+        """
         try:
             for d in self.detectors:
                 if self.template_names is not None:

@@ -49,6 +49,18 @@ class LocalTimeGrid:
     """
 
     def __init__(self, gps0, step_s, n, timezone):
+        """
+        Parameters
+        ----------
+        gps0 : float
+            GPS time of the start of step 0.
+        step_s : float
+            Step length in seconds.
+        n : int
+            Number of steps.
+        timezone : str
+            IANA time zone of the detector.
+        """
         self.gps0, self.step_s, self.n = float(gps0), float(step_s), int(n)
         self.hour, self.weekday = local_time(self.gps0 + self.step_s * np.arange(self.n), timezone)
         self.weekend = self.weekday >= 5

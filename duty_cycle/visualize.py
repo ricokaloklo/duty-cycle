@@ -1,3 +1,4 @@
+"""Plot a state time series."""
 import numpy as np
 from matplotlib import pyplot as plt
 
@@ -5,16 +6,29 @@ from . import _UP, _DOWN
 from .utils import find_contiguous_up_and_down_segments
 
 def visualize_duty_cycle(bit_ts, dt, use_tex=True):
-    original_rcParams = plt.rcParams.copy()
-    if use_tex:
-        plt.rcParams.update({
-            "text.usetex": True,
-        })
-    else:
-        plt.rcParams.update({
-            "text.usetex": False,
-        })
+    """
+    Plot a state time series: UP segments shaded green, DOWN segments red and hatched.
 
+    Parameters
+    ----------
+    bit_ts : array_like
+        State per step (_UP or _DOWN).
+    dt : float
+        Step length, in units of the total duration (the x axis is t/T).
+    use_tex : bool, optional
+        Render the labels with LaTeX (needs a TeX installation). The setting only applies to
+        this figure.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+    """
+    with plt.rc_context({"text.usetex": use_tex}):
+        return _plot_duty_cycle(bit_ts, dt)
+
+
+def _plot_duty_cycle(bit_ts, dt):
+    """The figure of visualize_duty_cycle (with the current rcParams)."""
     fig = plt.figure(dpi=150, figsize=(6, 2))
     ax = fig.gca()
 
@@ -61,8 +75,6 @@ def visualize_duty_cycle(bit_ts, dt, use_tex=True):
     ax.axhline(_DOWN, color="gray", linewidth=0.8, alpha=0.5)
     ax.set_xlabel(r"$t/T$", fontsize=12)
     ax.tick_params(axis='both', which='major', labelsize=12)
-
-    plt.rcParams = original_rcParams
     return fig
 
 # Define aliases for the functions

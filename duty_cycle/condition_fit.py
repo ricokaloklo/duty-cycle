@@ -14,6 +14,7 @@ or from Python:
 
 The data of a run are the GWOSC timelines with gaps under LOCK_LOSS_MIN_GAP_S bridged, treated as in
 the template fits:
+
 - maintenance windows, planned breaks and scheduled exits interrupt segments (the lock they end is
   censored, the outage they start is left out);
 - earthquake outages (the outage after a lock loss in the window of an event with loss probability
@@ -39,14 +40,14 @@ import pathlib
 import numpy as np
 import pandas as pd
 
-from .condition_likelihood import (COND_PARAMS, PRIOR_BOUNDS, WORK_PRIOR_BOUNDS, ConditionLikelihood, Detector,
+from .condition_likelihood import (PRIOR_BOUNDS, WORK_PRIOR_BOUNDS, ConditionLikelihood, Detector,
                                    segments_with_times)
 from .generate import FIT_DIR, load_template
 from .schedule import EXITS_FILE
 from .simulate_external import MagnitudeDependentTeleseismicActivity, ScheduledMaintenance
-from .utils import (LOCK_LOSS_MIN_GAP_S, OBSERVING_RUN_SPANS, detector_coordinates, load_planned_breaks,
-                    load_timeline, weekly_local_times_gps)
-from .work_hours import DETECTOR_TIMEZONES, WORK_HOURS_KEYS
+from .utils import (LOCK_LOSS_MIN_GAP_S, OBSERVING_RUN_SPANS, detector_coordinates, great_circle_distance_km,
+                    load_planned_breaks, load_timeline, read_json, utc_to_gps, weekly_local_times_gps)
+from .work_hours import DETECTOR_TIMEZONES
 
 DATA_DIR = pathlib.Path(__file__).resolve().parent / "data"
 CATALOG_DIR = DATA_DIR / "earthquake_catalogs"
@@ -56,7 +57,6 @@ RUN_DETECTORS = {"o1": ["H1", "L1"], "o2": ["H1", "L1"], "o3a": ["H1", "L1", "V1
                  "o4a": ["H1", "L1"], "o4b": ["H1", "L1", "V1"]}
 MAINTENANCE_WINDOW_H = (-1.5, 1.0)   # around the scheduled maintenance start
 EQ_OUTAGE_MIN_PROBABILITY = 0.5
-R_EARTH_KM = 6371.0
 GPS_EPOCH = pd.Timestamp("1980-01-06", tz="UTC")
 
 
@@ -69,19 +69,8 @@ def earthquake_catalog_path(run):
     return path
 
 
-def _to_gps(times):
-    t = pd.to_datetime(times, utc=True)
-    leap = np.where(t < pd.Timestamp("2017-01-01", tz="UTC"), 17, 18)
-    return (t - GPS_EPOCH).dt.total_seconds().to_numpy() + leap
-
-
-def _great_circle_km(lat1, lon1, lat2, lon2):
-    p1, p2 = np.radians(lat1), np.radians(lat2)
-    c = np.sin(p1) * np.sin(p2) + np.cos(p1) * np.cos(p2) * np.cos(np.radians(lon2 - lon1))
-    return R_EARTH_KM * np.arccos(np.clip(c, -1, 1))
-
-
 def _stack(*windows):
+    """Stack the given (n, 2) window arrays, skipping None and empty ones (None if all are)."""
     windows = [w for w in windows if w is not None and len(w)]
     return np.vstack(windows) if windows else None
 
@@ -96,7 +85,8 @@ def maintenance_windows(det, gps_start, gps_end):
 
 
 def scheduled_exit_times(run, det):
-    exits = json.load(open(EXITS_FILE)) if EXITS_FILE.exists() else {}
+    """GPS start times of the log-confirmed scheduled exits of det in run (data/scheduled_exits.json)."""
+    exits = read_json(EXITS_FILE) if EXITS_FILE.exists() else {}
     return np.array([a for a, _ in exits.get(run, {}).get(det, [])])
 
 
@@ -115,7 +105,7 @@ def shared_outage_windows(run, det):
     """Tiny windows at the start of det's shared outages (data/shared_outages.json), or None."""
     if not SHARED_OUTAGES_FILE.exists():
         return None
-    t = np.array([a for a, _ in json.load(open(SHARED_OUTAGES_FILE))["outages"].get(run, {}).get(det, [])])
+    t = np.array([a for a, _ in read_json(SHARED_OUTAGES_FILE)["outages"].get(run, {}).get(det, [])])
     return np.stack([t - 1.0, t + 1.0], axis=1) if len(t) else None
 
 
@@ -123,10 +113,10 @@ def _catalog(run, det):
     """(origin times [GPS s], magnitudes, distances [km], loss probabilities) of the run's events."""
     cat = pd.read_csv(earthquake_catalog_path(run))
     c = detector_coordinates[det]
-    dist = _great_circle_km(cat.latitude.to_numpy(), cat.longitude.to_numpy(), c["latitude"], c["longitude"])
+    dist = great_circle_distance_km(cat.latitude.to_numpy(), cat.longitude.to_numpy(), c["latitude"], c["longitude"])
     mag = cat.mag.to_numpy()
     p = MagnitudeDependentTeleseismicActivity(nmax=1).loss_probability(mag, dist, det)
-    return _to_gps(cat.time), mag, dist, p
+    return utc_to_gps(cat.time), mag, dist, p
 
 
 EARTHQUAKE_HAZARD_FORMS = ("generator", "sum")
@@ -151,6 +141,7 @@ def earthquake_hazard(run, det, form="generator"):
     t0, mag, dist, p = t0[keep], mag[keep], dist[keep], p[keep]
 
     def hazard(t, s=None, chunk=500):
+        """Earthquake hazard [per day] at GPS times t of locks that started at s (see above)."""
         t = np.atleast_1d(np.asarray(t, dtype=float))
         if form == "generator":
             if s is None:
@@ -195,7 +186,7 @@ def forced_loss_rate(run, det, shared_outages_in_data=True, span=None):
     t0, _, _, p = _catalog(run, det)
     n = p[(t0 >= rs) & (t0 < re_)].sum()
     if not shared_outages_in_data and SHARED_OUTAGES_FILE.exists():
-        t = np.array([a for a, _ in json.load(open(SHARED_OUTAGES_FILE))["outages"].get(run, {}).get(det, [])])
+        t = np.array([a for a, _ in read_json(SHARED_OUTAGES_FILE)["outages"].get(run, {}).get(det, [])])
         n += int(np.sum((t >= rs) & (t < re_))) if len(t) else 0
     return n / ((re_ - rs) / 3600)
 
@@ -280,7 +271,7 @@ def template_priors(state, ncomp, prefix=""):
 def detector_template_priors(run, det):
     """Template priors of det, with the numbers of components of its shipped template, as "det:<name>"."""
     from bilby.core import prior as P
-    meta = json.load(open(FIT_DIR / "index.json"))[f"{run}_{det}"]
+    meta = read_json(FIT_DIR / "index.json")[f"{run}_{det}"]
     p = P.PriorDict()
     for state in ("up", "down"):
         p.update(template_priors(state, meta[f"ncomponents_{state}"], prefix=f"{det}:"))
@@ -322,10 +313,13 @@ def bilby_likelihood(like):
     import bilby
 
     class _ConditionLikelihood(bilby.Likelihood):
+        """bilby wrapper of a ConditionLikelihood."""
         def __init__(self):
+            """Parameters: those of the wrapped likelihood."""
             super().__init__(parameters={n: None for n in like.param_names})
 
         def log_likelihood(self):
+            """The wrapped likelihood at the current parameters."""
             return like(self.parameters)
     return _ConditionLikelihood()
 
@@ -358,6 +352,7 @@ def fit_run(run, outdir="cond_fits", label=None, detectors=None, joint=True, wor
 
 
 def _notes(run, config):
+    """The description stored with an exported preset, from its fit settings."""
     if config is None:
         return ("Posterior samples of an exact-likelihood fit of the conditions of " + run + " (fit settings not "
                 "recorded). GOOD/BAD stretches are exponential (shape 1). Scales in days.")
@@ -417,13 +412,15 @@ def export_preset(posterior, run, directory, nsample=2000, seed=0, fit_config=No
     df, meta = condition_preset(posterior, run, nsample, seed, fit_config)
     df.to_csv(directory / meta["file"], index=False, float_format="%.6g")
     index_path = directory / "index.json"
-    index = json.load(open(index_path)) if index_path.exists() else {}
+    index = read_json(index_path) if index_path.exists() else {}
     index[run] = meta
-    json.dump(index, open(index_path, "w"), indent=1)
+    with open(index_path, "w") as f:
+        json.dump(index, f, indent=1)
     return directory / meta["file"]
 
 
 def main(argv=None):
+    """Command line: python -m duty_cycle.condition_fit RUN [options] (see --help)."""
     ap = argparse.ArgumentParser(description="Fit the condition processes of an observing run (exact likelihood).")
     ap.add_argument("run", choices=sorted(RUN_DETECTORS))
     ap.add_argument("--outdir", default="cond_fits")

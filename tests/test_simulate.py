@@ -255,7 +255,6 @@ def test_site_shared_maintenance():
 
 
 def _condition_network(seed, with_condition):
-    import functools
     from duty_cycle.simulate_external import WeibullCondition
     net = IndependentUpDownSegmentsNetworkSimulator(nmax=400 * 288, duration=400.0, truncate_output=False, random_seed=seed)
     net.initialize_network(components={"A": WeibullVLMC, "B": WeibullVLMC},

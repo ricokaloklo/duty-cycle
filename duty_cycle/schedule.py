@@ -35,7 +35,7 @@ import pathlib
 
 import numpy as np
 
-from .utils import datetime_to_gps, gps_to_datetime
+from .utils import datetime_to_gps, gps_to_datetime, read_json
 
 DATA_DIR = pathlib.Path(__file__).resolve().parent / "data"
 EXITS_FILE = DATA_DIR / "scheduled_exits.json"
@@ -46,7 +46,8 @@ WEEK_S = 7 * 86400.0
 
 def find_scheduled_exits(starts, ends, tolerance_s=30.0, period_s=1800.0, exclude_windows=None):
     """
-    Lock ends that look scheduled: within tolerance_s of a multiple of period_s in UTC.
+    Candidate scheduled exits: lock ends within tolerance_s of a multiple of period_s in UTC.
+    Only the logbooks decide which candidates are exits.
 
     Parameters
     ----------
@@ -81,12 +82,11 @@ def find_scheduled_exits(starts, ends, tolerance_s=30.0, period_s=1800.0, exclud
 
 def find_coordinated_exits(ends, window_s=600.0, exclude=None):
     """
-    Lock ends at different detectors within window_s of each other: exits coordinated between
-    sites (calibration measurements or commissioning taken together, often a few minutes
-    apart). Apart from earthquakes, whose lock ends should be excluded, the coincident lock
-    ends of the LIGO-Virgo network in O4 checked in the logbooks were all such decisions; the
-    few chance coincidences of random losses (~2 window_s / mean time between losses) are
-    caught too.
+    Candidate coordinated exits: lock ends at different detectors within window_s of each other
+    (e.g. calibration or commissioning taken at several sites together, often a few minutes
+    apart). Lock ends near an earthquake should be excluded. Only the logbooks decide which
+    candidates are exits: in O1-O4b about 60% of these candidates were confirmed as planned, the
+    rest being lock losses and chance coincidences.
 
     Parameters
     ----------
@@ -101,7 +101,7 @@ def find_coordinated_exits(ends, window_s=600.0, exclude=None):
     Returns
     -------
     coordinated : dict
-        Detector -> boolean mask of its lock ends that are coordinated with another detector's.
+        Detector -> boolean mask of its lock ends within window_s of another detector's.
     """
     ends = {d: np.asarray(t, dtype=float) for d, t in ends.items()}
     usable = {d: ~np.asarray(exclude[d]) if exclude and d in exclude else np.ones(len(t), bool) for d, t in ends.items()}
@@ -111,8 +111,9 @@ def find_coordinated_exits(ends, window_s=600.0, exclude=None):
             if a == b or not usable[b].any():
                 continue
             other = np.sort(ends[b][usable[b]])
-            i = np.clip(np.searchsorted(other, ends[a]), 1, max(len(other) - 1, 1))
-            near = np.minimum(np.abs(other[i] - ends[a]), np.abs(other[i - 1] - ends[a])) <= window_s
+            i = np.searchsorted(other, ends[a])
+            left, right = other[np.clip(i - 1, 0, len(other) - 1)], other[np.clip(i, 0, len(other) - 1)]
+            near = np.minimum(np.abs(left - ends[a]), np.abs(right - ends[a])) <= window_s
             out[a] |= near & usable[a]
     return out
 
@@ -138,7 +139,7 @@ def load_scheduled_exits(run, triggered=True):
     """
     if not EXITS_FILE.exists():
         return []
-    exits = json.load(open(EXITS_FILE)).get(run.lower(), {})
+    exits = read_json(EXITS_FILE).get(run.lower(), {})
     skip = {}
     if not triggered:
         for group in load_triggered_exits(run)["groups"]:
@@ -160,7 +161,7 @@ def load_triggered_exits(run):
     """
     if not TRIGGERED_FILE.exists():
         return {"groups": [], "shape": None}
-    return json.load(open(TRIGGERED_FILE)).get(run.lower(), {"groups": [], "shape": None})
+    return read_json(TRIGGERED_FILE).get(run.lower(), {"groups": [], "shape": None})
 
 
 def stochastic_outages(state, scheduled):
@@ -213,15 +214,18 @@ class ExitShape:
         Mean of the exponential delay of the detectors after the first in an event.
     """
     def __init__(self, lengths_ln_s, length_correlation=0.0, offset_mean_s=60.0):
+        """Arguments as in the class docstring."""
         self.lengths_ln_s = dict(lengths_ln_s)
         self.length_correlation = float(length_correlation)
         self.offset_mean_s = float(offset_mean_s)
 
     @classmethod
     def from_dict(cls, d):
+        """An ExitShape from its dict form (as in the profiles and data/triggered_exits.json)."""
         return cls(d["lengths_ln_s"], d.get("length_correlation", 0.0), d.get("offset_mean_s", 60.0))
 
     def to_dict(self):
+        """The dict form of this shape."""
         return {"lengths_ln_s": self.lengths_ln_s, "length_correlation": self.length_correlation,
                 "offset_mean_s": self.offset_mean_s}
 
@@ -319,6 +323,7 @@ def add_triggered_exits(states, stochastic, triggered, shape, roles, dt_days, rn
 
 
 def available_schedule_profiles():
+    """Names of the shipped schedule profiles (data/schedule_profiles), e.g. ["o3a", "o3b", "o4b"]."""
     return sorted(p.stem for p in PROFILE_DIR.glob("*.json")) if PROFILE_DIR.exists() else []
 
 
@@ -349,6 +354,7 @@ class ScheduleProfile:
     notes : str, optional
     """
     def __init__(self, detectors, background, slots, shape, triggered=None, notes=""):
+        """Arguments as in the class docstring."""
         self.detectors = list(detectors)
         self.background = dict(background)
         self.slots = list(slots)
@@ -362,22 +368,27 @@ class ScheduleProfile:
         return self.background["rate_per_week"] + sum(s["p_week"] for s in self.slots)
 
     def to_dict(self):
+        """The dict form of this profile (as in data/schedule_profiles)."""
         return {"detectors": self.detectors, "notes": self.notes, "background": self.background,
                 "slots": self.slots, "shape": self.shape.to_dict(), "triggered": self.triggered}
 
     def to_json(self, path):
-        json.dump(self.to_dict(), open(path, "w"), indent=1)
+        """Write the profile to a JSON file."""
+        with open(path, "w") as f:
+            json.dump(self.to_dict(), f, indent=1)
 
     @classmethod
     def from_dict(cls, d):
+        """A profile from its dict form."""
         return cls(d["detectors"], d["background"], d["slots"], d["shape"], d.get("triggered"), d.get("notes", ""))
 
     @classmethod
     def load(cls, name_or_path):
+        """A shipped profile by name (e.g. "o4b") or a profile JSON file."""
         path = pathlib.Path(name_or_path)
         if not path.suffix:
             path = PROFILE_DIR / f"{name_or_path}.json"
-        return cls.from_dict(json.load(open(path)))
+        return cls.from_dict(read_json(path))
 
     def draw(self, detectors, start_gps, duration_days, rng):
         """
@@ -408,6 +419,7 @@ class ScheduleProfile:
         breaks = []
 
         def add(t, names, lengths=None):
+            """Exits of the named detectors for an event at GPS t, with the event shape."""
             for name, (offset, length) in self.shape.draw({n: roles[n] for n in names}, rng, lengths).items():
                 if start_gps <= t + offset < end_gps:
                     breaks.append({"detectors": {name: [t + offset, t + offset + length]}, "restart": "up"})

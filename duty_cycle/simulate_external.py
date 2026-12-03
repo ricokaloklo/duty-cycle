@@ -1,16 +1,41 @@
+"""
+External processes that act on the detectors of a network (the disturbances).
+
+- Random events as Poisson processes (PoissonProcessExternalDisturbance): earthquakes from a
+  catalog (TeleseismicActivity, MagnitudeDependentTeleseismicActivity), shocks shared by several
+  detectors (CommonCauseDisturbance) and storm episodes keeping two detectors down together
+  (SharedOutages). Their event_effects decide which detectors an event takes down, when, and for
+  how long.
+- Downtime at known times (ScheduledDowntime): planned breaks (PlannedBreaks), weekly maintenance
+  (ScheduledMaintenance) and periodic gaps (PeriodicDowntime), held DOWN over their intervals.
+- Slow good/bad stretches (WeibullCondition) that rescale the durations of the detectors they
+  cover, with their normalization (normalize_condition_factors, joint_condition_factors).
+
+The rates and distributions of the shipped processes are fitted to O1-O4b (see the
+documentation's model page); nothing is resampled from observed events.
+"""
+import json
+import pathlib
+
 import numpy as np
 import pandas as pd
 from obspy.geodetics import gps2dist_azimuth
 
-from . import _UP, _DOWN, _UNDEF
+from . import _UP, _DOWN
 from .simulate import MemorylessMarkovChain, Simulator, WeibullVLMC
-from .utils import load_earthquake_catalog
+from .utils import load_earthquake_catalog, read_json
+
+DATA_DIR = pathlib.Path(__file__).resolve().parent / "data"
+
 
 class LocalExternalDisturbance:
-    pass
+    """Marker class of disturbances that act on each detector without a travel time."""
+
 
 class GlobalExternalDisturbance:
-    pass
+    """Marker class of disturbances whose events reach detectors at different times or with
+    different effects (decided by event_effects from the detectors' coordinates)."""
+
 
 class PoissonProcessExternalDisturbance(MemorylessMarkovChain):
     """
@@ -34,15 +59,31 @@ class PoissonProcessExternalDisturbance(MemorylessMarkovChain):
     default_initial_state: int = _DOWN
 
     def transition_prob_utd(self, idx, idx_lastchange, dt, cont_up_time):
+        """An event lasts one step: probability 1 of returning to no event."""
         return 1.0
 
     def transition_prob_dtu(self, idx, idx_lastchange, dt, cont_down_time):
+        """Probability of an event in a step: rate * dt."""
         return self.params["rate"] * self.dt
 
 class TeleseismicActivity(PoissonProcessExternalDisturbance, GlobalExternalDisturbance):
+    """
+    Earthquakes drawn from a catalog, each knocking every covered detector down when the surface
+    waves arrive (traveling at wave_speed_km_per_dt). MagnitudeDependentTeleseismicActivity is
+    the fitted model; this one is the simplest version.
+    """
     wave_speed_km_per_dt = np.nan
 
     def __init__(self, **kwargs):
+        """
+        Parameters
+        ----------
+        catalog_path : str or None, optional
+            USGS CSV catalog (columns time, latitude, longitude, mag); by default the bundled
+            2025 M>=5 catalog.
+        **kwargs
+            Passed to the Poisson-process simulator (nmax, duration, random_seed, ...).
+        """
         if "catalog_path" in kwargs:
             catalog_path = kwargs.pop("catalog_path")
         else:
@@ -57,6 +98,7 @@ class TeleseismicActivity(PoissonProcessExternalDisturbance, GlobalExternalDistu
         self._cache_origin_coords()
 
     def _cache_origin_coords(self):
+        """Keep the catalog's coordinates and magnitudes as arrays for fast sampling."""
         self._origin_lats = self.earthquake_catalog["latitude"].to_numpy()
         self._origin_lons = self.earthquake_catalog["longitude"].to_numpy()
         self._origin_mags = self.earthquake_catalog["mag"].to_numpy() if "mag" in self.earthquake_catalog else None
@@ -217,6 +259,28 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
 
     def __init__(self, response=None, sites=None, site_correlation=0.0, loss_correlation=None, separate_outages=True,
                  outage_models=None, outage_roles=None, outage_min_probability=0.5, outage_table=None, **kwargs):
+        """
+        Parameters
+        ----------
+        response : dict or None, optional
+            Detector -> (a, b_mag, c_logdist) of the loss probability, added to (or replacing)
+            default_response.
+        sites, site_correlation : dict, float, optional
+            Detector -> site name, and the copula correlation of the losses of detectors at the
+            same site (0: independent, 1: nested).
+        loss_correlation : float or None, optional
+            Copula correlation of the losses of all detectors of an event; by default the fitted
+            one (data/earthquake_outage_model.json).
+        separate_outages : bool, optional
+            Give strong events (loss probability above outage_min_probability) an earthquake
+            outage of their own length; False makes every loss an ordinary relock.
+        outage_models, outage_roles, outage_table : optional
+            Earthquake-outage length models, see the comments below and outage_model.
+        outage_min_probability : float, optional
+            Loss probability above which a loss starts an earthquake outage.
+        **kwargs
+            Passed to TeleseismicActivity (catalog_path, nmax, duration, ...).
+        """
         super().__init__(**kwargs)
         self.response = dict(self.default_response)
         if response is not None:
@@ -281,9 +345,7 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
     def arrival_times_s(cls, distance_km):
         """Seconds after the origin of the first P arrival and of the surface waves."""
         if cls._p_table is None:
-            import json
-            import pathlib
-            t = json.load(open(pathlib.Path(__file__).resolve().parent / "data" / "p_first_arrival_iasp91.json"))
+            t = read_json(DATA_DIR / "p_first_arrival_iasp91.json")
             cls._p_table = (np.asarray(t["distance_deg"]), np.asarray(t["first_arrival_s"]))
         distance_km = np.asarray(distance_km, dtype=float)
         t_p = np.interp(distance_km / 111.195, *cls._p_table)
@@ -292,11 +354,14 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
 
     @classmethod
     def _load_outage_model(cls):
+        """The shipped earthquake-outage model (data/earthquake_outage_model.json), loaded once."""
         if cls._outage_model is None:
-            import json
-            import pathlib
-            path = pathlib.Path(__file__).resolve().parent / "data" / "earthquake_outage_model.json"
-            cls._outage_model = json.load(open(path)) if path.exists() else {"detectors": {}, "pooled": None}
+            path = DATA_DIR / "earthquake_outage_model.json"
+            if path.exists():
+                with open(path) as f:
+                    cls._outage_model = json.load(f)
+            else:
+                cls._outage_model = {"detectors": {}, "pooled": None}
         return cls._outage_model
 
     def outage_model(self, component_name):
@@ -370,6 +435,21 @@ class MagnitudeDependentTeleseismicActivity(TeleseismicActivity):
         return np.where(phi <= edges[0], 0.0, np.where(phi >= edges[-1], 1.0, val))
 
     def event_effects(self, components_coords):
+        """
+        Draw one earthquake and decide, per detector, whether and when it loses lock and how long
+        the outage lasts.
+
+        Parameters
+        ----------
+        components_coords : dict
+            Detector -> (latitude, longitude).
+
+        Returns
+        -------
+        effects : dict
+            Detector -> delay in steps (an ordinary lock loss), or (delay, hold, _UP) for an
+            earthquake outage of hold steps, for the detectors that lose lock.
+        """
         from scipy.special import ndtr
         event = self.sample_event()
         delays = {}
@@ -413,11 +493,24 @@ class ScheduledDowntime(Simulator):
     default_initial_state = _DOWN
 
     def __init__(self, nmax, start_gps=None, time_unit_seconds=86400.0, **kwargs):
+        """
+        Parameters
+        ----------
+        nmax : int
+            Number of time steps.
+        start_gps : float or None, optional
+            GPS time of step 0 (needed before simulating).
+        time_unit_seconds : float, optional
+            Length of one unit of the simulation duration, by default a day.
+        **kwargs
+            Passed to Simulator (duration, random_seed, ...).
+        """
         super().__init__(nmax, **kwargs)
         self.start_gps = start_gps
         self.time_unit_seconds = time_unit_seconds
 
     def simulate_duty_cycle(self, simulation_params=()):
+        """Not available: scheduled downtime only acts through a NetworkSimulator."""
         raise NotImplementedError(f"{type(self).__name__} only acts through a NetworkSimulator")
 
     def _steps(self, gps_start, gps_end):
@@ -432,6 +525,18 @@ class ScheduledDowntime(Simulator):
         return max(a, 0), min(b, self.nmax)
 
     def forced_intervals(self, component_names):
+        """
+        Intervals held DOWN, per component.
+
+        Parameters
+        ----------
+        component_names : iterable of str
+
+        Returns
+        -------
+        intervals : dict
+            Component name -> list of (start_step, end_step, restart_state).
+        """
         raise NotImplementedError
 
 
@@ -449,10 +554,12 @@ class PlannedBreaks(ScheduledDowntime):
         detector still has to relock, "up" that the end time is when it was observing again.
     """
     def __init__(self, nmax, breaks=(), **kwargs):
+        """breaks as in the class docstring; other arguments as for ScheduledDowntime."""
         super().__init__(nmax, **kwargs)
         self.breaks = list(breaks)
 
     def forced_intervals(self, component_names):
+        """The breaks of each component as (start_step, end_step, restart_state), clipped to the run."""
         intervals = {name: [] for name in component_names}
         for brk in self.breaks:
             restart = {"up": _UP, "down": _DOWN}[brk.get("restart", "down")]
@@ -501,11 +608,14 @@ class ScheduledMaintenance(ScheduledDowntime):
 
     @classmethod
     def fitted_model(cls):
+        """Detector -> fitted maintenance model (data/maintenance_model.json), loaded once."""
         if cls._model is None:
-            import json
-            import pathlib
-            path = pathlib.Path(__file__).resolve().parent / "data" / "maintenance_model.json"
-            cls._model = json.load(open(path))["detectors"] if path.exists() else {}
+            path = DATA_DIR / "maintenance_model.json"
+            if path.exists():
+                with open(path) as f:
+                    cls._model = json.load(f)["detectors"]
+            else:
+                cls._model = {}
         return cls._model
 
     @classmethod
@@ -518,6 +628,17 @@ class ScheduledMaintenance(ScheduledDowntime):
         return entry
 
     def __init__(self, nmax, schedule=None, **kwargs):
+        """
+        Parameters
+        ----------
+        nmax : int
+            Number of time steps.
+        schedule : dict or None, optional
+            Detector -> schedule entry (see the class docstring), added to or replacing the
+            defaults of H1, L1 and V1 (default_entry).
+        **kwargs
+            Passed to ScheduledDowntime (start_gps, time_unit_seconds, duration, ...).
+        """
         super().__init__(nmax, **kwargs)
         self.schedule = {d: self.default_entry(d) for d in self.default_schedule}
         if schedule is not None:
@@ -591,21 +712,37 @@ class ScheduledMaintenance(ScheduledDowntime):
 class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDisturbance):
     """
     Shocks that knock several detectors down at about the same time, for reasons other
-    than earthquakes (e.g. shared infrastructure or coordinated activities).
+    than earthquakes (e.g. shared infrastructure).
 
     Events occur as a Poisson process with the given rate per unit time. Each event knocks
     each affected component down with probability hit_probability[name], after a delay
     drawn uniformly from [0, max_delay] (in units of time).
 
-    In O1-O4a, H1 and L1 lost lock within 10 minutes of each other more often than
-    expected by chance, even keeping the time of day and week: an excess of about 0.2
-    per day in every run, of which earthquakes explain only a minority. With
-    hit_probability 1 for both, rate ~0.2 per day reproduces it.
+    Not part of the default model: in O1-O4b the coincident lock losses that neither earthquakes
+    nor log-confirmed scheduled exits explain are as frequent as independent losses give. The
+    optional shared outage (shared_outage_probability) draws its length from the given
+    shared_outage_durations (opt-in, e.g. for collocated detectors).
     """
     default_hit_probability = {"H1": 1.0, "L1": 1.0}
 
     def __init__(self, hit_probability=None, max_delay=600.0 / 86400, shared_outage_probability=0.0,
                  shared_outage_durations=None, **kwargs):
+        """
+        Parameters
+        ----------
+        hit_probability : dict or None, optional
+            Detector -> probability that an event knocks it down (default: H1 and L1, 1).
+        max_delay : float, optional
+            Largest delay of a detector's loss after the event, in units of time (default 10 min
+            in days).
+        shared_outage_probability : float, optional
+            Probability that the detectors hit by an event share one outage and relock together.
+        shared_outage_durations : array_like or None, optional
+            Lengths (units of time) the shared outages are drawn from; needed when
+            shared_outage_probability > 0.
+        **kwargs
+            Passed to the Poisson-process simulator.
+        """
         super().__init__(**kwargs)
         self.hit_probability = dict(self.default_hit_probability)
         if hit_probability is not None:
@@ -623,6 +760,13 @@ class CommonCauseDisturbance(PoissonProcessExternalDisturbance, GlobalExternalDi
 
     def event_effects(self, components_coords):
         """
+        Decide which detectors one shock knocks down, and when.
+
+        Parameters
+        ----------
+        components_coords : dict
+            Detector -> (latitude, longitude) (not used: shocks have no travel time).
+
         Returns
         -------
         effects : dict
@@ -659,12 +803,14 @@ class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance
     min_overlap_h : float, optional
     """
     def __init__(self, model=None, roles=None, min_overlap_h=4.0, time_unit_seconds=86400.0, **kwargs):
+        """model, roles and min_overlap_h as in the class docstring; time_unit_seconds is the length of
+        one unit of the simulation duration (a day by default); other arguments as for the
+        Poisson-process simulator."""
         super().__init__(**kwargs)
         self.time_unit_seconds = time_unit_seconds
         self.model = model
         self.roles = dict(roles or {})
         self.min_overlap_h = float(min_overlap_h)
-        self.current_step = 0
 
     def draw_episode(self):
         """{role: (offset_h, length_h)} of one episode."""
@@ -679,6 +825,15 @@ class SharedOutages(PoissonProcessExternalDisturbance, GlobalExternalDisturbance
                 second: (lead, overlap + (tail if last == second else 0.0))}
 
     def event_effects(self, components_coords):
+        """
+        Draw one episode and give each covered detector its outage.
+
+        Returns
+        -------
+        effects : dict
+            Detector -> [(delay_steps, hold_steps, _UP)] for the detectors whose role the episode
+            covers.
+        """
         if not self.model:
             return {}
         episode = self.draw_episode()
@@ -715,6 +870,7 @@ def normalize_condition_factors(fractions, up_factors, down_factors, mean_up, me
     rate, duty = 1.0 / (effective_up + mean_down), effective_up / (effective_up + mean_down)
 
     def equations(log_c):
+        """Residuals of the loss rate (log ratio) and the duty factor for c_u, c_d = exp(log_c)."""
         cu, cd = np.exp(log_c)
         up = 1.0 / (1.0 / (dead_up + cu * g * (mean_up - dead_up)) + lam)
         cycle = up + dead_down + cd * h * (mean_down - dead_down)
@@ -812,6 +968,7 @@ class WeibullCondition(WeibullVLMC):
     truncate_output = False
 
     def fraction_bad(self):
+        """Long-run fraction of time in BAD: mean BAD length / (mean GOOD + mean BAD)."""
         good = self.duration_distribution(_UP).mean()
         bad = self.duration_distribution(_DOWN).mean()
         return bad / (good + bad)
@@ -864,6 +1021,7 @@ class PeriodicDowntime(ScheduledDowntime):
     """
     def __init__(self, nmax, period_days=14.0, first_start_gps=None, length_hours=3.0,
                  lognormal=None, jitter_hours=0.0, restart="up", skip_probability=0.0, **kwargs):
+        """Arguments as in the class docstring; others as for ScheduledDowntime."""
         super().__init__(nmax, **kwargs)
         self.period_days = period_days
         self.first_start_gps = first_start_gps
@@ -874,12 +1032,14 @@ class PeriodicDowntime(ScheduledDowntime):
         self.skip_probability = skip_probability
 
     def _draw_lengths_hours(self, n):
+        """n gap lengths in hours: lognormal if given, else fixed."""
         if self.lognormal is not None:
             mu, sigma = self.lognormal
             return np.exp(mu + sigma * self.rng.standard_normal(n))
         return np.full(n, float(self.length_hours))
 
     def forced_intervals(self, component_names):
+        """The gaps as (start_step, end_step, restart_state), the same for every component."""
         if self.start_gps is None:
             raise ValueError("Set start_gps (GPS time of step 0) before simulating PeriodicDowntime")
         period = self.period_days * 86400.0

@@ -1,33 +1,45 @@
+"""
+Utilities: the shipped timelines and catalogs, GPS and local time, and conversions between state
+time series, duty-factor series and segment lists.
+"""
+import datetime as dtm
+import json
+import pathlib
+from zoneinfo import ZoneInfo
+
 import numpy as np
 import pandas as pd
-import os, pathlib
-import json
 
 from . import _UP, _DOWN
 
-def load_detector_coordinates():
-    det_locs_json_path = os.path.join(
-        pathlib.Path(__file__).resolve().parent,
-        "data/",
-        "detector_loc.json"
-    )
-    det_locs_list = json.load(open(det_locs_json_path, "r"))
-    det_locs = {}
-    for det in det_locs_list:
-        det_locs[det["name"]] = det["location"]
+DATA_DIR = pathlib.Path(__file__).resolve().parent / "data"
 
-    return det_locs
+
+def read_json(path):
+    """The content of a JSON file."""
+    with open(path) as f:
+        return json.load(f)
+
+
+def load_detector_coordinates():
+    """
+    Coordinates of the known detectors (data/detector_loc.json).
+
+    Returns
+    -------
+    coordinates : dict
+        Detector name -> {"latitude": ..., "longitude": ..., ...} in degrees.
+    """
+    with open(DATA_DIR / "detector_loc.json") as f:
+        return {det["name"]: det["location"] for det in json.load(f)}
+
 
 detector_coordinates = load_detector_coordinates()
 
+
 def load_earthquake_catalog():
-    eq_catalog_csv_path = os.path.join(
-        pathlib.Path(__file__).resolve().parent,
-        "data/",
-        "USGS_EarthquakeCatalogFrom2025_MagnAbove5.csv"
-    )
-    eq_catalog = pd.read_csv(eq_catalog_csv_path)
-    return eq_catalog
+    """The bundled USGS catalog of all M>=5 earthquakes of 2025, as a DataFrame."""
+    return pd.read_csv(DATA_DIR / "USGS_EarthquakeCatalogFrom2025_MagnAbove5.csv")
 
 def find_contiguous_up_and_down_segments(bit_ts):
     """
@@ -211,9 +223,8 @@ def available_timelines():
     pairs : list of tuple of str
         E.g. [("o1", "H1"), ("o1", "L1"), ...].
     """
-    data_dir = pathlib.Path(__file__).resolve().parent / "data"
     pairs = []
-    for path in sorted(data_dir.glob("*_times.dat")):
+    for path in sorted(DATA_DIR.glob("*_times.dat")):
         run, detector, _ = path.name.split("_")
         pairs.append((run, detector))
     return pairs
@@ -244,8 +255,7 @@ def load_timeline(run, detector, min_gap=0.0):
         GPS start and end of the observing run.
     """
     run = run.lower()
-    path = os.path.join(pathlib.Path(__file__).resolve().parent, "data", f"{run}_{detector}_times.dat")
-    table = np.loadtxt(path, ndmin=2)
+    table = np.loadtxt(DATA_DIR / f"{run}_{detector}_times.dat", ndmin=2)
     starts, ends = table[:, 0], table[:, 1]
     run_start, run_end = OBSERVING_RUN_SPANS[run]
     # Keep only the run itself, clipping segments that straddle its boundaries
@@ -260,26 +270,55 @@ def load_timeline(run, detector, min_gap=0.0):
     return starts, ends, run_start, run_end
 
 def _gps_epoch():
-    import datetime as dtm
+    """The GPS epoch, 1980-01-06 00:00 UTC."""
     return dtm.datetime(1980, 1, 6, tzinfo=dtm.timezone.utc)
 
+
+# GPS times at which a leap second was inserted, from 1999 (GPS - UTC = 13 s) on: 2006-01-01,
+# 2009-01-01, 2012-07-01, 2015-07-01 and 2017-01-01
+_LEAP_SECOND_GPS = (820108813, 914803214, 1025136015, 1119744016, 1167264017)
+
+
 def gps_leap_seconds(gps):
-    """GPS - UTC offset in seconds (valid from 2012 onwards)."""
-    # Leap seconds inserted at 2012-07-01, 2015-07-01 and 2017-01-01 (GPS times below)
-    return 15 + int(gps >= 1025136015) + int(gps >= 1119744016) + int(gps >= 1167264017)
+    """GPS - UTC offset in seconds (valid from 1999 onwards)."""
+    return 13 + sum(int(gps >= t) for t in _LEAP_SECOND_GPS)
+
 
 def gps_to_datetime(gps, timezone="UTC"):
     """Convert a GPS time to an aware datetime in the given IANA time zone."""
-    import datetime as dtm
-    from zoneinfo import ZoneInfo
     utc = _gps_epoch() + dtm.timedelta(seconds=float(gps) - gps_leap_seconds(gps))
     return utc.astimezone(ZoneInfo(timezone))
 
+
 def datetime_to_gps(when):
     """Convert an aware datetime to GPS time."""
-    import datetime as dtm
     seconds = (when.astimezone(dtm.timezone.utc) - _gps_epoch()).total_seconds()
-    return seconds + gps_leap_seconds(seconds + 18)
+    gps = seconds + 13
+    for _ in range(2):   # the offset at the GPS time, which the offset itself shifts
+        gps = seconds + gps_leap_seconds(gps)
+    return gps
+
+
+def utc_to_gps(times):
+    """
+    GPS times of UTC timestamps, vectorized (e.g. a catalog's "time" column).
+
+    Parameters
+    ----------
+    times : array_like of str or datetime
+        Times parsed by pandas.to_datetime as UTC.
+
+    Returns
+    -------
+    gps : np.ndarray
+    """
+    t = pd.to_datetime(pd.Series(np.atleast_1d(np.asarray(times, dtype=object))), utc=True)
+    seconds = (t - pd.Timestamp(_gps_epoch())).dt.total_seconds().to_numpy(dtype=float)
+    leaps = np.asarray(_LEAP_SECOND_GPS, dtype=float)
+    gps = seconds + 13
+    for _ in range(2):
+        gps = seconds + 13 + np.sum(gps[:, None] >= leaps, axis=1)
+    return gps
 
 def weekly_local_times_gps(timezone, weekday, hour, gps_start, gps_end):
     """
@@ -299,7 +338,6 @@ def weekly_local_times_gps(timezone, weekday, hour, gps_start, gps_end):
     -------
     times : np.ndarray
     """
-    import datetime as dtm
     start = gps_to_datetime(gps_start, timezone)
     day = start.replace(hour=0, minute=0, second=0, microsecond=0)
     day += dtm.timedelta(days=(weekday - day.weekday()) % 7)
@@ -355,8 +393,8 @@ def load_planned_breaks(run):
         Each with "label", "restart" ("up" or "down", the state when the break ends),
         "detectors" (detector -> [start_gps, end_gps]) and "source". Empty if none are known.
     """
-    path = os.path.join(pathlib.Path(__file__).resolve().parent, "data", "planned_breaks.json")
-    return json.load(open(path)).get(run.lower(), [])
+    with open(DATA_DIR / "planned_breaks.json") as f:
+        return json.load(f).get(run.lower(), [])
 
 def great_circle_distance_km(lat1, lon1, lat2, lon2):
     """Great-circle distance on a spherical Earth (radius 6371 km), vectorized."""

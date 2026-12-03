@@ -21,6 +21,7 @@ class ShiftedWeibullMixture:
         Dead time before which no segment can end. By default 0.
     """
     def __init__(self, weights, scales, shapes, t_dead=0.0):
+        """Arguments as in the class docstring; raises ValueError for invalid values."""
         self.weights = np.atleast_1d(np.asarray(weights, dtype=float))
         self.scales = np.atleast_1d(np.asarray(scales, dtype=float))
         self.shapes = np.atleast_1d(np.asarray(shapes, dtype=float))
@@ -51,6 +52,7 @@ class ShiftedWeibullMixture:
         return logsumexp(comp, axis=-1)
 
     def cdf(self, t):
+        """P(X <= t)."""
         return -np.expm1(self.logsf(t))
 
     def sample(self, size, rng):
@@ -59,4 +61,5 @@ class ShiftedWeibullMixture:
         return self.t_dead + self.scales[idx] * rng.standard_exponential(size) ** (1.0 / self.shapes[idx])
 
     def mean(self):
+        """Mean duration."""
         return self.t_dead + np.sum(self.weights * self.scales * np.exp(gammaln(1.0 + 1.0 / self.shapes)))

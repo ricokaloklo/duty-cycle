@@ -2,6 +2,7 @@
 Generate realistic duty-cycle time series of a detector network.
 
 The generator combines, for each detector,
+
 - a renewal model of UP and DOWN durations (WeibullMixtureVLMC) whose parameters are
   drawn from the posterior of a fit to a real GWOSC timeline (a "template"),
 - earthquakes that knock detectors down with a magnitude- and distance-dependent
@@ -26,7 +27,6 @@ Example
 >>> segments = gen.sample_segments(seed=1)     # dict: name -> (n, 2) GPS [start, end) UP segments
 """
 import functools
-import json
 import os
 import pathlib
 import warnings
@@ -54,7 +54,7 @@ from .schedule import (
     load_triggered_exits,
     stochastic_outages,
 )
-from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates, load_planned_breaks
+from .utils import convert_state_bit_timeseries_to_up_segments, detector_coordinates, load_planned_breaks, read_json
 
 FIT_DIR = pathlib.Path(__file__).resolve().parent / "data" / "fits"
 CATALOG_DIR = pathlib.Path(__file__).resolve().parent / "data" / "earthquake_catalogs"
@@ -70,7 +70,7 @@ DEFAULT_EARTHQUAKE_RATE_PER_DAY = 2131 / 365.0
 
 def available_templates():
     """Names ("<run>_<detector>") of the fitted templates shipped with the package."""
-    index = json.load(open(FIT_DIR / "index.json"))
+    index = read_json(FIT_DIR / "index.json")
     return sorted(index)
 
 
@@ -89,7 +89,7 @@ def load_template(name):
         {"ncomponents_up": int, "ncomponents_down": int, "posterior": pd.DataFrame}, with
         posterior samples of the WeibullMixtureVLMC parameters; durations in hours.
     """
-    index = json.load(open(FIT_DIR / "index.json"))
+    index = read_json(FIT_DIR / "index.json")
     if name not in index:
         raise KeyError(f"Unknown template {name}; available: {sorted(index)}")
     meta = index[name]
@@ -97,7 +97,7 @@ def load_template(name):
         "ncomponents_up": meta["ncomponents_up"],
         "ncomponents_down": meta["ncomponents_down"],
         "posterior": pd.read_csv(FIT_DIR / meta["file"]),
-        # Empirical tails of the durations, in hours (optional)
+        # Fitted tails of the durations: threshold, probability, excess distribution (hours)
         "tails": meta.get("tails", {}),
     }
 
@@ -107,12 +107,12 @@ SHARED_OUTAGES_FILE = pathlib.Path(__file__).resolve().parent / "data" / "shared
 
 def available_shared_outage_presets():
     """Names of the shared-outage presets: past runs (e.g. "o4a") and "ligo" (all runs pooled)."""
-    return sorted(json.load(open(SHARED_OUTAGES_FILE))["presets"]) if SHARED_OUTAGES_FILE.exists() else []
+    return sorted(read_json(SHARED_OUTAGES_FILE)["presets"]) if SHARED_OUTAGES_FILE.exists() else []
 
 
 def load_shared_outages(name):
     """A shared-outage preset: {"rate_per_day", "episode_model", "min_overlap_h", "detectors"}."""
-    d = json.load(open(SHARED_OUTAGES_FILE))
+    d = read_json(SHARED_OUTAGES_FILE)
     if name not in d["presets"]:
         raise KeyError(f"Unknown shared-outage preset {name}; available: {sorted(d['presets'])}")
     return {**d["presets"][name], "episode_model": d["episode_model"], "min_overlap_h": d["min_overlap_h"],
@@ -125,7 +125,7 @@ CONDITION_DIR = pathlib.Path(__file__).resolve().parent / "data" / "conditions"
 def available_condition_presets():
     """Names of the condition presets shipped with the package (e.g. "o4a", "o4b")."""
     path = CONDITION_DIR / "index.json"
-    return sorted(json.load(open(path))) if path.exists() else []
+    return sorted(read_json(path)) if path.exists() else []
 
 
 def load_condition_preset(name):
@@ -144,7 +144,7 @@ def load_condition_preset(name):
         (condition_fit.fit_config); presets without it were fitted with the shared outages in the
         data, without work hours and with the "sum" earthquake hazard.
     """
-    index = json.load(open(CONDITION_DIR / "index.json"))
+    index = read_json(CONDITION_DIR / "index.json")
     if name not in index:
         raise KeyError(f"Unknown condition preset {name}; available: {sorted(index)}")
     meta = index[name]
@@ -156,11 +156,13 @@ def load_condition_preset(name):
 
 
 def _catalog_rate_per_day(path):
+    """Mean rate of a catalog's events per day over its span."""
     times = pd.to_datetime(pd.read_csv(path)["time"], utc=True)
     return len(times) / ((times.max() - times.min()).total_seconds() / 86400)
 
 
 def _tails_in_days(tails_hours):
+    """A template's tails (hours, as in data/fits/index.json) in the simulation time unit (days)."""
     return {
         state: {"threshold": t["threshold"] / 24.0, "probability": t["probability"],
                 "excess_genpareto": {"shape": t["excess_genpareto"]["shape"],
@@ -273,8 +275,8 @@ class NetworkGenerator:
     work_hours : dict or None, optional
         Detector name -> {"timezone" (default: work_hours.DETECTOR_TIMEZONES), "start_hour",
         "end_hour", "up_work", "up_weekend", "down_work", "down_weekend"}: the detector's lock
-        and relock durations run on a clock whose rate is 1 on weekday nights, *_work during
-        weekday working hours [start_hour, end_hour) local time and *_weekend on weekends,
+        and relock durations run on a clock whose rate is 1 on weekday nights, ``*_work`` during
+        weekday working hours [start_hour, end_hour) local time and ``*_weekend`` on weekends,
         normalized to mean 1 over the span (see duty_cycle.work_hours). Values can be left out
         here and given to draw_parameters instead. None (the default): durations run on real time.
     """
@@ -300,6 +302,7 @@ class NetworkGenerator:
         shared_outages=None,
         work_hours=None,
     ):
+        """Arguments as in the class docstring."""
         self.detectors = list(templates)
         self.template_names = dict(templates)
         self.templates = {name: load_template(t) for name, t in templates.items()}

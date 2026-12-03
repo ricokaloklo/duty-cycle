@@ -9,7 +9,8 @@ the observation stopped contributes the probability of lasting at least that lon
 start, so it is dropped: the likelihood is then conditioned on the first observed change,
 which is exact for a renewal process.
 
-Two flavours are provided:
+Two flavors are provided:
+
 - discrete (pass dt): exactly the distribution of the step-wise simulator, where a
   segment lasts L steps with P(L > m) = S(m*dt);
 - continuous (dt=None): the shifted Weibull density itself, appropriate for real data
@@ -38,6 +39,7 @@ class SegmentData:
         default. See segment_log_likelihood.
     """
     def __init__(self, up=(), down=(), up_censored=(), down_censored=(), up_external_hazard=None):
+        """Arrays as in the class docstring (any array_like)."""
         self.up = np.asarray(up, dtype=float)
         self.down = np.asarray(down, dtype=float)
         self.up_censored = np.asarray(up_censored, dtype=float)
@@ -48,12 +50,14 @@ class SegmentData:
         assert len(self.up_external_hazard) == len(self.up), "one external hazard per complete UP segment"
 
     def __repr__(self):
+        """Counts of each kind of segment."""
         return (
             f"SegmentData(up={len(self.up)}, down={len(self.down)}, "
             f"up_censored={len(self.up_censored)}, down_censored={len(self.down_censored)})"
         )
 
     def __len__(self):
+        """Total number of segments, censored ones included."""
         return len(self.up) + len(self.down) + len(self.up_censored) + len(self.down_censored)
 
     def scaled(self, factor):
@@ -261,6 +265,7 @@ def discrete_logpmf_from_logsf(logsf, nsteps, dt):
 
 
 def _durations_to_steps(durations, dt):
+    """Durations as whole numbers of steps of length dt (asserting they are multiples of dt)."""
     steps = np.rint(durations / dt)
     assert np.allclose(steps * dt, durations, rtol=1e-6, atol=1e-9 * dt), "durations must be multiples of dt"
     return steps
@@ -393,13 +398,16 @@ def make_bilby_likelihood(data, dt=None, model=None):
         model = WeibullVLMC(nmax=1)
 
     class IndependentSegmentsLikelihood(bilby.Likelihood):
+        """bilby wrapper of independent_segments_log_likelihood for the given model and data."""
         def __init__(self):
+            """Parameters: those of the model."""
             super().__init__(parameters={name: None for name in model.param_names})
             self.data = data
             self.dt = dt
             self.model = model
 
         def log_likelihood(self):
+            """The log-likelihood at the current parameters."""
             return independent_segments_log_likelihood(self.model, dict(self.parameters), self.data, dt=self.dt)
 
     return IndependentSegmentsLikelihood()
